@@ -1,6 +1,6 @@
 # Technischer Architektur-Plan (PLAN) – Kochmaschine
 
-**Stand:** v0.1 | **Referenz:** `docs/SPEC.md` & `CONSTITUTION.md`
+**Stand:** v0.2 | **Referenz:** `docs/SPEC.md` & `CONSTITUTION.md`
 
 ---
 
@@ -49,13 +49,13 @@ Ein schlankes, UI-unabhängiges Python-Paket, das von `desktop/` und `plugins/` 
 
 ## 3. Desktop-App (`desktop/` – Ableger von SchreibmaschinePY v4.4.0.0)
 
-Statt bei Null anzufangen, wird das bewährte PySide6-Gerüst von **SchreibmaschinePY** geklont und gezielt entschlackt.
+Statt bei Null anzufangen, wird das bewährte PySide6-Gerüst von **SchreibmaschinePY** nach dem Rosinenpick-Prinzip übernommen und gezielt entschlackt.
 
 ### Abspeck- & Umbauplan
 
 | Bereich | Übernehmen (1:1 oder minimal angepasst) | Entfernen (Autoren-Ballast) | Neu entwickeln |
 | :--- | :--- | :--- | :--- |
-| **Kern** | `settings.py`, `themes.py`, `i18n.py`, `plugins.py` (**API v2.1**), Typst-Aufruf & Tool-Autodetect aus `exporter.py` | `djot_parser.py`, `pagination.py`, `spellchecker.py`, `completer.py`, `lexicon.py`, `timeline.py`, `sound.py`, `typography.py` | Anbindung an `core/` (`cooklang-core`) |
+| **Kern** | `settings.py`, `themes.py`, `i18n.py`, `plugins.py` (**API v2.1**), Typst-Aufruf & Tool-Autodetect aus `exporter.py` | `djot_parser.py`, `pagination.py`, `spellchecker.py`, `completer.py`, `lexicon.py`, `timeline.py`, `sound.py`, `typography.py` | Anbindung an `core/` (`cooklang-core`) & universeller Typst-Runner |
 | **UI** | `main_window.py` (`QStackedWidget`), `command_palette.py`, `search_dialog.py`, `settings_dialog.py`, `splash.py`, `plugin_dialog.py` | Typenhebel-Overlay, Normseiten, Lektorats-Panel, BibTeX-Dialoge, Lexikon, Zeitschiene, Tabelleneditor | `recipe_tree.py` (Ordner/Tags/+Ordner), `cook_editor.py` + `cook_highlighter.py`, `recipe_preview.py`, `menu_planner_view.py`, `shopping_view.py`, `pantry_view.py`, `print_dialog.py` |
 | **Build & Assets** | Themes, Icons, `i18n/`, `build.ps1`, `installer.iss`, `portable.flag` | Buch-/Brief-Vorlagen, CSL-Stile, Hunspell-Wörterbücher, Tipp-Sounds | 4 Typst-Vorlagen unter `templates/` |
 
@@ -129,11 +129,23 @@ Läuft unverändert in **Kochmaschine Desktop** und **SchreibmaschinePY**:
 
 ---
 
-## 6. Typst-Druckvorlagen (`templates/`)
+## 6. Universeller Typst-Runner & Druckvorlagen (`templates/`)
 
-Alle vier Vorlagen erhalten strukturierte Daten als JSON (über `--input` oder temporäre JSON-Datei im Typst-Lauf):
+Statt separater Python-Exportklassen pro Druckformat gibt es in `desktop/` genau **einen datengetriebenen Typst-Runner**: Python serialisiert die jeweiligen Daten als JSON (über `--input` oder temporäre JSON-Datei) und übergibt sie an eine beliebige `.typ`-Vorlage. Auch Plugins können eigene `.typ`-Vorlagen registrieren.
 
 * `templates/rezept.typ` – Schlichtes, zweispaltiges Druckblatt für Einzelrezepte (inkl. Nährwert-Leiste & Foto).
 * `templates/wagenkunde.typ` – Einkaufsliste mit Checkboxen, sortiert nach `aisle.conf`.
 * `templates/pantry_inventur.typ` – Bestandsliste nach Lagerort mit Ablaufdaten-Markierung.
 * `templates/etiketten_a4.typ` – Parametrisierbares DIN-A4-Etikettenraster (Spalten, Zeilen, Ränder, Abstand, `start_index` für angebrochene Bögen, optionales Apotheker-Layout mit botanischem Namen & Familie aus TaxoLang).
+
+---
+
+## 7. Modularitäts-Leitplanken & Wiederverwendbarkeit
+
+Um einfache Adaption für Folgeprojekte (z. B. eine spätere **TaxoLang-Desktop-App**) zu ermöglichen, ohne in die „Framework-Falle“ zu geraten, gelten fünf pragmatische Leitplanken:
+
+1. **Strenge Grenze zwischen `core/` und `desktop/` (Null Qt im Kern):** Keine Datei in `core/` darf `PySide6` importieren. Der Kern arbeitet ausschließlich mit `pathlib.Path`, Python-Dataclasses und Textdateien. Dadurch bleibt er voll testbar (`pytest`), direkt im SchreibmaschinePY-Plugin nutzbar und bei neuen Apps einfach austauschbar.
+2. **Entkoppelte Ansichten über Events statt Direkt-Verdrahtung:** Die vier Hauptansichten in `desktop/` (Rezept-Editor, Wochenplaner, Wagenkunde, Pantry) kennen sich untereinander nicht direkt. Sie greifen auf `core/` zu und kommunizieren Änderungen ausschließlich über den Event-Bus der Plugin-API v2.1 (`ctx.on(...)`, z. B. `on_recipe_saved`, `on_menu_changed`, `on_pantry_changed`). Einzelne Ansichten lassen sich dadurch sauber zu-, abschalten oder in anderen Projekten weglassen.
+3. **Datengetriebener Typst-Druck statt harter Export-Klassen:** Neue Druck- und Etikettenformate (z. B. andere Avery-Bögen oder künftige Herbar-Etiketten) sind reine `.typ`-Vorlagen ohne Änderungen am Python-Code.
+4. **Plugin-Brücke (API v2.1) als Auslagerungs-Ventil:** Alles jenseits des täglichen Basis-Kerns (TaxoLang-Warenkunde, Nährwert-Rechner, Saisonkalender, Web-Importer, Spezial-Ansichten über `register_view_mode`) wird konsequent als Plugin über `AppContext` angedockt.
+5. **Dreier-Regel statt vorzeitigem Universal-Framework:** Die aus SchreibmaschinePY übernommenen Infrastruktur-Module (`settings.py`, `themes.py`, `i18n.py`, `plugins.py`, `command_palette.py`, `splash.py`, Typst-Runner) bleiben zunächst pragmatisch im `desktop/`-Ordner. Erst bei der nächsten Desktop-App (z. B. TaxoLang) werden die tatsächlich unverändert gebliebenen Bausteine gezielt als kleines, gemeinsames Python-Paket (Werkzeugkiste statt starrem Korsett, z. B. `maschine-kit`) ausgekoppelt.
