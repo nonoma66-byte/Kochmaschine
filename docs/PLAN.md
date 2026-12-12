@@ -33,17 +33,21 @@ Desktop (PySide6)   + Cooklang-Plugin     └── cooklang.wasm
 
 ---
 
-## 2. Gemeinsamer Python-Kern (`core/` – `cooklang-core`)
+## 2. Gemeinsamer Python-Kern (`core/cooklang_core/` – `cooklang-core`)
 
-Ein schlankes, UI-unabhängiges Python-Paket, das von `desktop/` und `plugins/` gemeinsam importiert wird.
+Ein schlankes, UI-unabhängiges Python-Paket (`import cooklang_core`), das von `desktop/` und `plugins/` kollisionsfrei neben `desktop/core/` bzw. `Schreibmaschine/core/` gemeinsam importiert wird.
+
+### Parser-Entscheidung (`cooklang-rs` über `tools/cook2json`)
+Als gemeinsamer `cooklang-rs`-Kern kommt das schlanke, MIT-lizenzierte Rust-CLI `tools/cook2json` (Basis: `cooklang` Crate v0.23 + `serde_json`, identisch zum Ökosystem-Baukasten in SchreibmaschinePY) zum Einsatz – mit optionalem `cookcli`-Fallback. Vorteile: Null PyO3-ABI-Bindung an einzelne Python-Minor-Versionen (z. B. 3.11–3.14), einfache Nuitka-Bündelung über `assets/bin/cook2json.exe` und 100 % dieselbe Parser-Semantik (`fixed`-Mengen `=`, Sektionen, `>`-Hinweise, Timer, Utensilien).
 
 ### Module
-* `core/parser.py` – Wrapper um `cooklang-rs` (primär über Python-Bindings/PyO3, mit sauberem Fallback auf die `cookcli`-Binary). Parst `.cook`-Dateien in ein stabiles `Recipe`-Datenmodell (Metadaten, Nährwerte, Sektionen, Schritte, Zutaten, Utensilien, Timer, Hinweise).
-* `core/frontmatter.py` – Strenger Reader/Writer für das verbindliche YAML-Format (flache Nährwerte, einzeilige Komma-`tags`, Schutz vor Parser-Fehlern).
-* `core/media.py` – Zuordnung und normierte Speicherung von `Rezeptname.jpg` und `Rezeptname.<n>.jpg`.
-* `core/menu.py` – Lesen, Schreiben und Skalieren von `.menu`-Wochenplänen.
-* `core/shopping.py` – Einkaufslisten-Aggregation, Parsing von `config/aisle.conf`, `.shopping-list` und `.shopping-checked`.
-* `core/pantry.py` – Lesen/Schreiben von `pantry.toml` (via `tomllib` / `tomli-w`), Ablaufdatum-Prüfung, Mindestbestand-Warnung und Rezept-Abgleich.
+* `core/cooklang_core/models.py` – Stabile Python-Dataclasses (`Recipe`, `Nutrition`, `Ingredient`, `Cookware`, `Timer`, `Section`, `Step`, `MenuPlan`, `ShoppingItem`, `Pantry`, `PantryItem`).
+* `core/cooklang_core/parser.py` – Wrapper um `cook2json` (`cooklang-rs`) + Portionsskalierung (respektiert `fixed`-Mengen `=`, Einheiten-Normalisierung).
+* `core/cooklang_core/frontmatter.py` – Strenger Reader/Writer für das verbindliche YAML-Format (flache Nährwerte, einzeilige Komma-`tags`, Syntax-Validator gegen `CONSTITUTION.md` §3).
+* `core/cooklang_core/media.py` – Zuordnung, EXIF-korrigierte Skalierung (via `Pillow`, ohne Qt) und Umbenennung von `Rezeptname.jpg` und `Rezeptname.<n>.jpg`.
+* `core/cooklang_core/menu.py` – Lesen, Schreiben und Skalieren von `.menu`-Wochenplänen.
+* `core/cooklang_core/shopping.py` – Einkaufslisten-Aggregation (inkl. `g`/`kg`- & `ml`/`l`-Umrechnung), Parsing von `config/aisle.conf`, `.shopping-list` und `.shopping-checked`.
+* `core/cooklang_core/pantry.py` – Lesen/Schreiben von `pantry.toml` (via `tomllib` / `tomli-w`), Ablaufdatum-Prüfung, Mindestbestand-Warnung (`low`) und Rezept-Abgleich.
 
 ---
 

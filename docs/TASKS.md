@@ -6,22 +6,22 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 
 ## Phase 0 – Repository-Setup & Basis
 
-- [ ] Öffentliches GitHub-Repository anlegen und Starter-Dokumentation einchecken (`README.md`, `CONSTITUTION.md`, `GEMINI.md`, `docs/SPEC.md`, `docs/PLAN.md`, `docs/TASKS.md`, `LICENSE`)
+- [x] Öffentliches GitHub-Repository anlegen und Starter-Dokumentation einchecken (`README.md`, `CONSTITUTION.md`, `GEMINI.md`, `docs/SPEC.md`, `docs/PLAN.md`, `docs/TASKS.md`, `LICENSE`)
 - [x] `.gitignore` für Python, Node/Vite, Capacitor/Android, Rust/WASM und Typst-Temporärdateien anlegen
-- [ ] Kleinen Test-Rezepte-Ordner (`tests/fixtures/Rezepte/`) mit Beispiel-`.cook`, `.menu`, `aisle.conf`, `pantry.toml` und Testbild anlegen
+- [x] Kleinen Test-Rezepte-Ordner (`tests/fixtures/Rezepte/`) mit Beispiel-`.cook`, `.menu`, `aisle.conf`, `pantry.toml` und Testbild anlegen
 
 ---
 
-## Phase 1 – Gemeinsamer Python-Kern (`core/` – `cooklang-core`)
+## Phase 1 – Gemeinsamer Python-Kern (`core/cooklang_core/` – `cooklang-core`)
 
-- [ ] Anbindung an `cooklang-rs` evaluieren und festlegen (PyO3-Paket vs. `cookcli`-Wrapper)
-- [ ] `core/parser.py`: `Recipe`-Datenmodell (Metadaten, flache Nährwerte, Sektionen, Schritte, Zutaten, Utensilien, Timer, Hinweise) + Portionsskalierung
-- [ ] `core/frontmatter.py`: Regelkonformer YAML-Reader/Writer (einzeilige Komma-`tags`, flache Nährwerte)
-- [ ] `core/media.py`: Automatische Zuordnung & Speicherung von `Rezeptname.jpg` / `Rezeptname.<n>.jpg`
-- [ ] `core/menu.py`: Parser & Writer für `.menu`-Wochenpläne
-- [ ] `core/shopping.py`: Aggregation + `config/aisle.conf` + `.shopping-list` / `.shopping-checked`
-- [ ] `core/pantry.py`: Parser & Writer für `pantry.toml` inkl. Ablaufdatum-Check, Mindestbestand (`low`) und Rezept-Abgleich
-- [ ] Unit-Tests (`pytest`) für alle Module in `core/` gegen die Test-Fixtures
+- [x] Anbindung an `cooklang-rs` evaluieren und festlegen (`tools/cook2json` Rust-CLI auf Basis von `cooklang` v0.23)
+- [x] `core/cooklang_core/parser.py` & `models.py`: `Recipe`-Datenmodell (Metadaten, flache Nährwerte, Sektionen, Schritte, Zutaten inkl. `fixed`, Utensilien, Timer, Hinweise) + Portionsskalierung
+- [x] `core/cooklang_core/frontmatter.py`: Regelkonformer YAML-Reader/Writer (einzeilige Komma-`tags`, flache Nährwerte) & Syntax-Validator
+- [x] `core/cooklang_core/media.py`: Automatische Zuordnung, Skalierung & Umbenennung von `Rezeptname.jpg` / `Rezeptname.<n>.jpg`
+- [x] `core/cooklang_core/menu.py`: Parser, Writer & Rezept-Auflösung für `.menu`-Wochenpläne
+- [x] `core/cooklang_core/shopping.py`: Aggregation + `config/aisle.conf` + `.shopping-list` / `.shopping-checked`
+- [x] `core/cooklang_core/pantry.py`: Parser & Writer für `pantry.toml` inkl. Ablaufdatum-Check, Mindestbestand (`low`) und Rezept-Abgleich
+- [x] Unit-Tests (`pytest`) für alle Module in `core/cooklang_core/` gegen die Test-Fixtures (inkl. Null-Qt-Guard-Test)
 
 ---
 

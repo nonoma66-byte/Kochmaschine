@@ -13,6 +13,7 @@ struct OutIngredient {
     quantity: JsonValue,
     units: String,
     note: Option<String>,
+    fixed: bool,
 }
 
 #[derive(Serialize)]
@@ -45,11 +46,12 @@ struct OutRecipe {
     sections: Vec<OutSection>,
 }
 
-fn quantity_to_json(q: &Option<Quantity>) -> (JsonValue, String) {
+fn quantity_to_json(q: &Option<Quantity>) -> (JsonValue, String, bool) {
     let Some(qty) = q else {
-        return (JsonValue::Null, String::new());
+        return (JsonValue::Null, String::new(), false);
     };
     let unit = qty.unit().unwrap_or_default().to_string();
+    let fixed = !qty.scalable();
     let val = match qty.value() {
         Value::Number(n) => {
             let f = n.value();
@@ -60,7 +62,7 @@ fn quantity_to_json(q: &Option<Quantity>) -> (JsonValue, String) {
         Value::Range { start, end } => JsonValue::String(format!("{}-{}", start, end)),
         Value::Text(t) => JsonValue::String(t.clone()),
     };
-    (val, unit)
+    (val, unit, fixed)
 }
 
 fn main() {
@@ -107,12 +109,13 @@ fn main() {
         .ingredients
         .iter()
         .map(|ing| {
-            let (quantity, units) = quantity_to_json(&ing.quantity);
+            let (quantity, units, fixed) = quantity_to_json(&ing.quantity);
             OutIngredient {
                 name: ing.display_name().to_string(),
                 quantity,
                 units,
                 note: ing.note.clone(),
+                fixed,
             }
         })
         .collect();
@@ -121,7 +124,7 @@ fn main() {
         .cookware
         .iter()
         .map(|cw| {
-            let (quantity, _u) = quantity_to_json(&cw.quantity);
+            let (quantity, _u, _f) = quantity_to_json(&cw.quantity);
             OutCookware {
                 name: cw.display_name().to_string(),
                 quantity,
@@ -134,7 +137,7 @@ fn main() {
         .timers
         .iter()
         .map(|tm| {
-            let (quantity, units) = quantity_to_json(&tm.quantity);
+            let (quantity, units, _f) = quantity_to_json(&tm.quantity);
             OutTimer {
                 name: tm.name.clone(),
                 quantity,
@@ -168,6 +171,7 @@ fn main() {
                                         "quantity": ing.quantity,
                                         "units": ing.units,
                                         "note": ing.note,
+                                        "fixed": ing.fixed,
                                     }));
                                 }
                             }
@@ -192,7 +196,7 @@ fn main() {
                             }
                             Item::InlineQuantity { index } => {
                                 if let Some(iq) = recipe.inline_quantities.get(*index) {
-                                    let (q, u) = quantity_to_json(&Some(iq.clone()));
+                                    let (q, u, _f) = quantity_to_json(&Some(iq.clone()));
                                     let txt = if u.is_empty() {
                                         format!("{q}")
                                     } else {
@@ -210,7 +214,7 @@ fn main() {
                     sec_steps.push(tokens);
                 }
                 Content::Text(txt) => {
-                    let tokens = vec![serde_json::json!({ "type": "text", "value": txt })];
+                    let tokens = vec![serde_json::json!({ "type": "note", "value": txt })];
                     all_steps.push(tokens.clone());
                     sec_steps.push(tokens);
                 }

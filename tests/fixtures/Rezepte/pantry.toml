@@ -1,0 +1,13 @@
+[fridge]
+Parmesan = { quantity = "150%g", bought = "2026-12-01", expire = "2026-12-15", low = "50%g" }
+Milch = { quantity = "0.25%l", bought = "2026-12-06", expire = "2026-12-10", low = "0.5%l" }
+
+[pantry]
+"Rote Linsen" = { quantity = "500%g", bought = "2026-11-10", expire = "2027-11-10", low = "200%g" }
+"Olivenöl" = { quantity = "750%ml", low = "200%ml" }
+Tomatenmark = "1%Tube"
+
+[spices]
+Salz = { quantity = "400%g", low = "100%g" }
+"Schwarzer Pfeffer" = { quantity = "10%g", low = "20%g" }
+"Kreuzkümmel" = { quantity = "35%g", low = "15%g" }
