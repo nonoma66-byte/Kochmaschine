@@ -1,0 +1,60 @@
+## {{ title | djot }}
+{% if servings_display or metadata.time or metadata.prep_time or metadata.cook_time %}
+
+::: rezept-meta
+
+{% if servings_display %}
+- *Portionen:* {{ servings_display | djot }}
+{% endif %}
+{% if metadata.time %}
+- *Zeit:* {{ metadata.time | djot }}
+{% endif %}
+{% if metadata.prep_time %}
+- *Vorbereitung:* {{ metadata.prep_time | djot }}
+{% endif %}
+{% if metadata.cook_time %}
+- *Garzeit:* {{ metadata.cook_time | djot }}
+{% endif %}
+
+:::
+{% endif %}
+{% if ingredients %}
+
+### Zutaten
+
+{% for ing in ingredients %}
+- {% if ing.quantity_display %}{{ ing.quantity_display }} {% endif %}{% if ing.unit %}{{ ing.unit | djot }} {% endif %}{{ ing.name | djot }}{% if ing.note %} ({{ ing.note | djot }}){% endif %}{% if ing.warenkunde %}[^wk-{{ loop.index }}]{% endif %}
+
+{% endfor %}
+{% endif %}
+{% if steps %}
+
+### Zubereitung
+
+{% for step in steps %}
+{% if step is string %}
+{{ loop.index }}. {{ step }}
+{% elif step is mapping and step.text is defined %}
+{{ loop.index }}. {{ step.text }}
+{% elif step is sequence %}
+{{ loop.index }}. {% for tok in step %}{% if tok is string %}{{ tok }}{% elif tok.type == 'text' %}{{ tok.value }}{% elif tok.type == 'ingredient' %}*{{ tok.name | djot }}*{% elif tok.type == 'cookware' %}{{ tok.name | djot }}{% elif tok.type == 'timer' %}{{ tok.quantity }} {{ tok.units | djot }}{% endif %}{% endfor %}
+
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if warenkunde_notes %}
+
+::: warenkunde
+
+*Warenkunde-Hinweise:*
+
+{% for wk in warenkunde_notes %}
+- *{{ wk.name | djot }}*{% if wk.origin %} ({{ wk.origin | djot }}){% endif %}: {{ wk.summary }}
+{% endfor %}
+
+:::
+{% for ing in ingredients %}{% if ing.warenkunde %}
+
+[^wk-{{ loop.index }}]: *{{ ing.warenkunde.name | djot }}*{% if ing.warenkunde.botanical %} (_{{ ing.warenkunde.botanical | djot }}_){% endif %}{% if ing.warenkunde.summary %} – {{ ing.warenkunde.summary }}{% endif %}
+{% endif %}{% endfor %}
+{% endif %}

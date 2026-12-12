@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "name": "English"
+  },
+  "app.title": "Kochmaschine",
+  "menu.file": "File",
+  "menu.edit": "Edit",
+  "menu.view": "View",
+  "menu.planning": "Planning",
+  "menu.tools": "Tools",
+  "menu.plugins": "Plugins",
+  "menu.help": "Help",
+  "view.recipes": "Recipes",
+  "view.menu": "Meal Plan",
+  "view.shopping": "Shopping List",
+  "view.pantry": "Pantry",
+  "settings.title": "Application Settings",
+  "settings.tab.general": "General",
+  "settings.tab.tools": "External Tools",
+  "settings.ui_language": "Interface language:",
+  "settings.ui_language_hint": "Interface language changes take full effect after restarting the app.",
+  "settings.recipes_dir": "Recipes folder:",
+  "settings.show_menubar": "Show top menu bar on startup (Ctrl+M to toggle)",
+  "settings.tools_intro": "Paths to external tools control everyday printing (Typst) and optional parser CLIs.",
+  "settings.browse": "Browse…",
+  "settings.autodetect": "Auto-detect on system",
+  "settings.status.ok": "✓ Found",
+  "settings.status.missing": "✗ Not found",
+  "common.save": "Save",
+  "common.cancel": "Cancel"
+}

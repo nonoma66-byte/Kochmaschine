@@ -1,0 +1,44 @@
+## {{ title | djot }}
+{% if scientific_name %}
+
+_{{ scientific_name | djot }}_{% if meta.author %} {{ meta.author | djot }}{% endif %}{% if meta.year %} ({{ meta.year }}){% endif %}
+{% endif %}
+
+
+::: steckbrief
+
+{% if meta.family %}
+- *Familie:* {{ meta.family | djot }}
+{% endif %}
+{% if meta.rank %}
+- *Rang:* {{ meta.rank | djot }}
+{% endif %}
+{% if meta.parent %}
+- *Übergeordnet:* {{ meta.parent | djot }}
+{% endif %}
+{% if meta.status %}
+- *Status:* {% for k, v in meta.status.items() %}{{ k.replace("_", " ") | upper }}: {{ v | djot }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+{% if aliases %}
+- *Namen / Synonyme:* {% for a in aliases %}{{ a.label | djot }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+
+:::
+{% for sec in sections %}
+
+### {{ sec.title | djot }}
+{% for para in sec.paragraphs %}
+
+{{ para }}
+{% endfor %}
+{% endfor %}
+{% if meta.sources %}
+
+### Quellen
+
+{% for src in meta.sources %}
+- {{ src | djot }}
+{% endfor %}
+{% endif %}

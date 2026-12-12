@@ -1,0 +1,42 @@
+## {{ title | djot }}
+{% if scientific_name %}
+
+_Botanisch:_ _{{ scientific_name | djot }}_{% if meta.family %} ({{ meta.family | djot }}){% endif %}
+{% endif %}
+
+
+::: warenkunde
+
+{% if meta.kind %}
+- *Kategorie:* {{ meta.kind | djot }}
+{% endif %}
+{% if meta.origin %}
+- *Herkunft:* {{ meta.origin | djot }}
+{% endif %}
+{% if meta.parent %}
+- *Gruppe:* {{ meta.parent | djot }}
+{% endif %}
+{% if aliases %}
+- *Auch bekannt als:* {% for a in aliases %}{{ a.label | djot }}{% if not loop.last %}, {% endif %}{% endfor %}
+
+{% endif %}
+
+:::
+{% for sec in sections %}
+
+### {{ sec.title | djot }}
+{% for para in sec.paragraphs %}
+
+{{ para }}
+{% endfor %}
+{% endfor %}
+{% if meta.nutrition_per_100g %}
+
+### Nährwerte (pro 100 g)
+
+| Nährstoff | Wert |
+|---|---:|
+{% for k, v in meta.nutrition_per_100g.items() %}
+| {{ k | djot }} | {{ v | djot }} |
+{% endfor %}
+{% endif %}

@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "name": "Deutsch"
+  },
+  "app.title": "Kochmaschine",
+  "menu.file": "Datei",
+  "menu.edit": "Bearbeiten",
+  "menu.view": "Ansicht",
+  "menu.planning": "Planung",
+  "menu.tools": "Extras",
+  "menu.plugins": "Plugins",
+  "menu.help": "Hilfe",
+  "view.recipes": "Rezepte",
+  "view.menu": "Wochenplan",
+  "view.shopping": "Wagenkunde",
+  "view.pantry": "Vorratskammer",
+  "settings.title": "Programmeinstellungen",
+  "settings.tab.general": "Allgemein",
+  "settings.tab.tools": "Externe Programme",
+  "settings.ui_language": "Sprache der Oberfläche:",
+  "settings.ui_language_hint": "Änderungen an der Oberflächensprache werden nach einem Neustart vollständig aktiv.",
+  "settings.recipes_dir": "Rezepte-Ordner:",
+  "settings.show_menubar": "Menüleiste oben beim Start anzeigen (Strg+M zum Umschalten)",
+  "settings.tools_intro": "Pfade zu externen Werkzeugen steuern den Alltagsdruck (Typst) und optionale Parser-CLIs.",
+  "settings.browse": "Durchsuchen…",
+  "settings.autodetect": "Automatisch im System suchen",
+  "settings.status.ok": "✓ Gefunden",
+  "settings.status.missing": "✗ Nicht gefunden",
+  "common.save": "Speichern",
+  "common.cancel": "Abbrechen"
+}

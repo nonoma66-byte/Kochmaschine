@@ -7,7 +7,7 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 ## Phase 0 – Repository-Setup & Basis
 
 - [ ] Öffentliches GitHub-Repository anlegen und Starter-Dokumentation einchecken (`README.md`, `CONSTITUTION.md`, `GEMINI.md`, `docs/SPEC.md`, `docs/PLAN.md`, `docs/TASKS.md`, `LICENSE`)
-- [ ] `.gitignore` für Python, Node/Vite, Capacitor/Android, Rust/WASM und Typst-Temporärdateien anlegen
+- [x] `.gitignore` für Python, Node/Vite, Capacitor/Android, Rust/WASM und Typst-Temporärdateien anlegen
 - [ ] Kleinen Test-Rezepte-Ordner (`tests/fixtures/Rezepte/`) mit Beispiel-`.cook`, `.menu`, `aisle.conf`, `pantry.toml` und Testbild anlegen
 
 ---
@@ -28,7 +28,7 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 ## Phase 2 – Kochmaschine Desktop (`desktop/` – PC-App)
 
 ### Stufe 1: Grundgerüst & Rezept-Werkstatt
-- [ ] SchreibmaschinePY v4.4.0.0 als schlanke Ausgangsbasis nach `desktop/` übernehmen und Autoren-Module entfernen (Plugin-API v2.1 behalten)
+- [x] SchreibmaschinePY v5.0.0.0-Baukasten (`transfer.md`) als schlanke Ausgangsbasis nach `desktop/` übernehmen und Autoren-Module entfernen (Plugin-API v2.1 unverändert behalten)
 - [ ] Linken Ordner-Browser (`recipe_tree.py`) für `Rezepte/` inkl. „+ Ordner“, Tag-/Course-Filter und Suche umsetzen
 - [ ] `.cook`-Editor mit Syntax-Highlighting (`cook_highlighter.py`) und Live-Vorschau (Nährwerte, Skalierung, Bilder) bauen
 - [ ] Foto-Import-Dialog (automatische Skalierung & Ablage als `Rezeptname.jpg`) integrieren

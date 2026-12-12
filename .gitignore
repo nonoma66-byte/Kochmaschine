@@ -1,0 +1,81 @@
+# --- Python & Caches ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Virtuelle Umgebungen ---
+.venv/
+venv/
+env/
+
+# --- Node / Vite / Capacitor / Android (mobile/) ---
+node_modules/
+mobile/dist/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# --- Rust / WASM / CLI (tools/cook2json & cooklang.wasm) ---
+target/
+tools/cook2json/target/
+tools/cook2json/Cargo.lock
+*.pyd
+*.so
+*.wasm.map
+assets/bin/*.exe
+assets/bin/cook2json
+assets/bin/taxolang
+assets/bin/taxo
+desktop/assets/bin/*.exe
+desktop/assets/bin/cook2json
+desktop/assets/bin/taxolang
+desktop/assets/bin/taxo
+
+# --- Builds & Installer (Nuitka, Inno Setup) ---
+build/
+dist/
+.build/
+build_nuitka/
+desktop/build_nuitka/
+dist_installer/
+desktop/dist_installer/
+*.dist/
+*.onefile-build/
+Output/
+*.exe
+*.spec
+nuitka-crash-report.xml
+
+# --- ProjectSnap & lokale Backups ---
+.snap/
+_Snapshots/
+
+# --- Persönliche Daten, Einstellungen & Logs ---
+.env
+*.log
+error.log*
+*.tmp
+*.bak
+settings.json
+desktop/settings.json
+desktop/assets/settings.json
+portable.flag
+desktop/portable.flag
+
+# --- Typst Temporärdateien ---
+_typst_data_*.json
+*.typ.pdf
+
+# --- Windows & Editoren ---
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
