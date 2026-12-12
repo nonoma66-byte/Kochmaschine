@@ -38,10 +38,10 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 - [x] Einkaufslisten-Ansicht (`shopping_view.py`) mit Generierung aus Rezepten/Wochenplan, Sortierung nach `aisle.conf`, Pantry-Abgleich, Abhak-Funktion (`.shopping-checked`) & `.shopping-list`-Export
 
 ### Stufe 3: Pantry & Typst-Alltagsdruck
-- [ ] Vorratskammer-Ansicht (`pantry_view.py`) für `pantry.toml` inkl. Ablauf-Warnungen und „Was kann ich kochen?“-Filter
-- [ ] Typst-Vorlagen unter `templates/` erstellen: `rezept.typ`, `wagenkunde.typ`, `pantry_inventur.typ`, `etiketten_a4.typ` (inkl. Startposition für angebrochene Bögen)
-- [ ] Druck- & Etiketten-Dialog (`print_dialog.py`) anbinden
-- [ ] Windows-Build-Skript (`build.ps1` / Portable-Modus) für Kochmaschine Desktop anpassen
+- [x] Vorratskammer-Ansicht (`pantry_view.py`) für `pantry.toml` inkl. Ablauf-Warnungen, Mindestbestand-Check und „Was kann ich kochen?“-Filter
+- [x] Typst-Vorlagen unter `templates/` erstellen: `rezept.typ`, `wagenkunde.typ`, `pantry_inventur.typ`, `etiketten_a4.typ` (inkl. Startposition für angebrochene Bögen & Apotheker-Look)
+- [x] Druck- & Etiketten-Dialog (`print_dialog.py`) anbinden (mit `TypstParamsWidget` & `render_typst`)
+- [x] Windows-Build-Skript (`desktop/build.ps1` / `installer.iss` / Portable-Modus) für Kochmaschine Desktop anpassen
 
 ---
 

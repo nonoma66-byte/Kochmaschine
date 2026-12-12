@@ -48,7 +48,9 @@ desktop/build_nuitka/
 dist_installer/
 desktop/dist_installer/
 *.dist/
+*.build/
 *.onefile-build/
+*.egg-info/
 Output/
 *.exe
 *.spec

@@ -30,7 +30,9 @@ from core.themes import BUILTIN_THEMES, Theme, load_all_themes
 from ui.command_palette import CommandPalette, PaletteCommand
 from ui.cook_editor import CookEditor
 from ui.menu_planner_view import MenuPlannerView
+from ui.pantry_view import PantryView
 from ui.plugin_dialog import PluginManagerDialog
+from ui.print_dialog import PrintDialog
 from ui.recipe_preview import RecipePreviewPanel
 from ui.recipe_tree import RecipeTreePanel
 from ui.shopping_view import ShoppingView
@@ -101,6 +103,7 @@ class MainWindow(QMainWindow):
             self.recipe_tree.set_root_dir(self.recipes_dir)
             self.menu_view.set_recipes_dir(self.recipes_dir)
             self.shopping_view.set_recipes_dir(self.recipes_dir)
+            self.pantry_view.set_recipes_dir(self.recipes_dir)
             self.statusBar().showMessage(f"Rezepte-Ordner geladen: {self.recipes_dir}", 4000)
         else:
             self.statusBar().showMessage("Kochmaschine bereit — wähle deinen Rezepte/-Ordner unter Datei.")
@@ -176,13 +179,14 @@ class MainWindow(QMainWindow):
             on_activate=self.shopping_view.rebuild_shopping_list,
         )
 
+        self.pantry_view = PantryView(self, theme=self.theme)
+        self.pantry_view.pantrySaved.connect(self._on_pantry_saved)
+        self.pantry_view.openRecipeRequested.connect(self._on_tree_recipe_selected)
         self.register_view_mode(
             "pantry",
             tr("view.pantry"),
-            _make_placeholder_view(
-                "Vorratskammer (pantry.toml)",
-                "Bestände, Ablaufdaten & Rezept-Abgleich (Phase 2, Stufe 3).",
-            ),
+            self.pantry_view,
+            on_activate=self.pantry_view.refresh,
         )
 
         # Rechte Seitenleiste: Live-Vorschau (Skalierung, Nährwerte, Bilder, Foto-Import) + Plugin-Tabs
@@ -214,6 +218,12 @@ class MainWindow(QMainWindow):
             self._mode_actions[mode_id] = act
         self._mode_actions["recipes"].setChecked(True)
 
+        self.mode_toolbar.addSeparator()
+        act_print = QAction("🖨 Drucken & Etiketten…", self)
+        act_print.setToolTip("Alltagsdruck (Rezept, Wagenkunde, Pantry-Inventur, DIN-A4-Etiketten)")
+        act_print.triggered.connect(lambda: self.open_print_dialog())
+        self.mode_toolbar.addAction(act_print)
+
         mb = self.menuBar()
         mb.setVisible(self.settings.show_menubar)
 
@@ -226,6 +236,8 @@ class MainWindow(QMainWindow):
         m_file.addAction("Speichern", self.save_current_file, QKeySequence("Ctrl+S"))
         m_file.addAction("Rezept in Ordner verschieben…", self.move_current_recipe)
         m_file.addAction("Foto importieren…", lambda: self.recipe_preview.prompt_import_photo(as_step_image=False))
+        m_file.addSeparator()
+        m_file.addAction("Drucken & Gläser-Etiketten…", lambda: self.open_print_dialog(), QKeySequence("Ctrl+Shift+P"))
         m_file.addSeparator()
         m_file.addAction("Beenden", self.close, QKeySequence("Ctrl+Q"))
 
@@ -364,18 +376,31 @@ class MainWindow(QMainWindow):
         self.recipe_preview.apply_theme(theme)
         self.menu_view.apply_theme(theme)
         self.shopping_view.apply_theme(theme)
+        self.pantry_view.apply_theme(theme)
 
     def _register_core_event_bus(self) -> None:
         """Verdrahtet die entkoppelten Ansichten ausschließlich über den Event-Bus (Leitplanke 2)."""
         self.plugin_manager.register_event("on_menu_changed", lambda _path=None: self.shopping_view.refresh())
         self.plugin_manager.register_event(
-            "on_recipe_saved", lambda _path=None: self.shopping_view.rebuild_shopping_list()
+            "on_recipe_saved",
+            lambda _path=None: (
+                self.shopping_view.rebuild_shopping_list(),
+                self.pantry_view.refresh_cookable_recipes(),
+            ),
         )
-        self.plugin_manager.register_event("on_recipe_moved", lambda _old=None, _new=None: self.menu_view.refresh_menu_list())
-        self.plugin_manager.register_event("on_pantry_changed", lambda _path=None: self.shopping_view.rebuild_shopping_list())
+        self.plugin_manager.register_event(
+            "on_recipe_moved", lambda _old=None, _new=None: self.menu_view.refresh_menu_list()
+        )
+        self.plugin_manager.register_event(
+            "on_pantry_changed", lambda _path=None: self.shopping_view.rebuild_shopping_list()
+        )
         self.plugin_manager.register_event(
             "on_recipes_dir_changed",
-            lambda folder: (self.menu_view.set_recipes_dir(folder), self.shopping_view.set_recipes_dir(folder)),
+            lambda folder: (
+                self.menu_view.set_recipes_dir(folder),
+                self.shopping_view.set_recipes_dir(folder),
+                self.pantry_view.set_recipes_dir(folder),
+            ),
         )
 
     def _load_plugins(self) -> None:
@@ -515,6 +540,38 @@ class MainWindow(QMainWindow):
         if hasattr(self, "plugin_manager"):
             self.plugin_manager.emit("on_menu_changed", menu_path)
 
+    def _on_pantry_saved(self, pantry_path: Path) -> None:
+        self.statusBar().showMessage(f"Vorratskammer gespeichert: {pantry_path.name}", 3000)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_pantry_changed", pantry_path)
+
+    def open_print_dialog(self, initial_mode: str | None = None) -> None:
+        """Öffnet den datengetriebenen Typst-Druck- & Etiketten-Dialog."""
+        mode = initial_mode
+        if mode is None:
+            mode_map = {
+                "recipes": "rezept",
+                "menu": "wagenkunde",
+                "shopping": "wagenkunde",
+                "pantry": "pantry",
+            }
+            mode = mode_map.get(self._active_mode, "rezept")
+
+        wk_service = (
+            self.plugin_manager.get_service("warenkunde") if hasattr(self, "plugin_manager") else None
+        )
+        dlg = PrintDialog(
+            recipes_dir=self.recipes_dir,
+            current_recipe_path=self.current_file,
+            current_menu_path=self.menu_view.current_menu_path,
+            settings=self.settings,
+            warenkunde_service=wk_service,
+            initial_mode=mode,
+            theme=self.theme,
+            parent=self,
+        )
+        dlg.exec()
+
     def open_shopping_for_menu(self, menu_path: Path) -> None:
         self.shopping_view.select_menu_file(menu_path)
         self.switch_view_mode("shopping")
@@ -625,6 +682,18 @@ class MainWindow(QMainWindow):
                 "aisle gaenge einkauf sortierung",
             ),
             PaletteCommand("Ansicht: Vorratskammer", "Ctrl+4", lambda: self.switch_view_mode("pantry"), "pantry vorrat"),
+            PaletteCommand(
+                "Drucken: Einzelrezept / Wagenkunde / Pantry…",
+                "Ctrl+Shift+P",
+                lambda: self.open_print_dialog(),
+                "drucken pdf typst rezept",
+            ),
+            PaletteCommand(
+                "Gläser-Etiketten (DIN A4) drucken…",
+                "",
+                lambda: self.open_print_dialog("etiketten"),
+                "etiketten glaeser gewuerze apotheker a4 typst",
+            ),
             PaletteCommand("Plugins verwalten…", "", self.open_plugin_manager, "plugin erweiterung"),
             PaletteCommand("Menüleiste umschalten", "Ctrl+M", self.toggle_menubar, "menue ansicht"),
         ]

@@ -85,9 +85,11 @@ if (-not $SkipNuitka) {
         "--msvc=latest",
         "--windows-console-mode=disable",
         "--enable-plugin=pyside6",
-        "--include-qt-plugins=sensible",
+        "--include-qt-plugins=sensible,imageformats",
         "--include-module=PySide6.QtSvg",
         "--include-package=jinja2",
+        "--include-package=PIL",
+        "--include-package=tomli_w",
         "--include-package=cooklang_core",
         "--include-data-dir=assets=assets",
         "--output-dir=build_nuitka",
@@ -105,6 +107,7 @@ if (-not $SkipNuitka) {
 
     $nuitkaArgs += "main.py"
 
+    $env:PYTHONPATH = Join-Path $RepoRoot "core"
     uv run python @nuitkaArgs
 
     if ($LASTEXITCODE -ne 0) {
@@ -147,13 +150,13 @@ if (Test-Path $AssetsBinDir) {
     }
 }
 
-# Private lokale Einstellungsdateien aus der Build-Ausgabe entfernen (Datenschutz)
+# Private lokale Einstellungsdateien & große Roh-Quellgrafiken aus der Build-Ausgabe entfernen
 $DistAssetsDir = Join-Path $ProjectRoot "build_nuitka\main.dist\assets"
-foreach ($privFile in @("settings.json")) {
+foreach ($privFile in @("settings.json", "icon_source.png")) {
     $privPath = Join-Path $DistAssetsDir $privFile
     if (Test-Path $privPath) {
         Remove-Item -Path $privPath -Force
-        Write-Host "Private Datei aus Build entfernt: assets\$privFile" -ForegroundColor Yellow
+        Write-Host "Aus Build entfernt: assets\$privFile" -ForegroundColor Yellow
     }
 }
 

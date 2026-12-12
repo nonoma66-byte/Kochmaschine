@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -135,7 +136,7 @@ def format_quantity(value: float | None, *, decimal_comma: bool = True) -> str:
 
 
 def resolve_cook2json_binary(explicit_path: Path | str | None = None) -> Path | None:
-    """Sucht das `cook2json`-Binary (Umgebung, Desktop-Assets, Cargo-Build, PATH, Nachbar-Repo)."""
+    """Sucht das `cook2json`-Binary (Umgebung, Nuitka/Frozen, Benutzerordner, Dev-Assets, Cargo, PATH)."""
     if explicit_path is not None:
         p = Path(explicit_path).expanduser().resolve()
         if p.is_file():
@@ -148,14 +149,31 @@ def resolve_cook2json_binary(explicit_path: Path | str | None = None) -> Path | 
             return p
 
     exe_name = "cook2json.exe" if os.name == "nt" else "cook2json"
+    candidates: list[Path] = []
+
+    # 1. Nuitka (--standalone) / Frozen-Executable: <dist>/assets/bin/cook2json.exe
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "assets" / "bin" / exe_name)
+    candidates.append(exe_dir / exe_name)
+
+    # 2. Benutzer-Override (%APPDATA%\KochmaschinePY\bin\cook2json.exe)
+    appdata = os.environ.get("APPDATA", "").strip()
+    if appdata:
+        candidates.append(Path(appdata) / "KochmaschinePY" / "bin" / exe_name)
+    else:
+        candidates.append(Path.home() / ".config" / "KochmaschinePY" / "bin" / exe_name)
+
+    # 3. Monorepo-Dev-Pfade & Nachbar-Repo
     repo_root = Path(__file__).resolve().parent.parent.parent
-    candidates = [
-        repo_root / "desktop" / "assets" / "bin" / exe_name,
-        repo_root / "tools" / "cook2json" / "target" / "release" / exe_name,
-        repo_root / "tools" / "cook2json" / "target" / "debug" / exe_name,
-        repo_root / "assets" / "bin" / exe_name,
-        repo_root.parent / "Schreibmaschine" / "assets" / "bin" / exe_name,
-    ]
+    candidates.extend(
+        [
+            repo_root / "desktop" / "assets" / "bin" / exe_name,
+            repo_root / "tools" / "cook2json" / "target" / "release" / exe_name,
+            repo_root / "tools" / "cook2json" / "target" / "debug" / exe_name,
+            repo_root / "assets" / "bin" / exe_name,
+            repo_root.parent / "Schreibmaschine" / "assets" / "bin" / exe_name,
+        ]
+    )
     for cand in candidates:
         if cand.is_file():
             return cand

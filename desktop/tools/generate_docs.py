@@ -34,16 +34,17 @@ from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+REPO_ROOT = ROOT_DIR.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from core.typst_params import parse_typst_params  # noqa: E402
 
-DOCS_DIR = ROOT_DIR / "docs"
+DOCS_DIR = REPO_ROOT / "docs"
 REF_DIR = DOCS_DIR / "referenz"
 INDEX_FILE = DOCS_DIR / "CODE_REFERENZ.md"
 SNAP_CONFIG = ROOT_DIR / "snap_config.ini"
-CHANGELOG_FILE = ROOT_DIR / "02_CHANGELOG.md"
+CHANGELOG_FILE = REPO_ROOT / "02_CHANGELOG.md"
 
 
 # ---------------------------------------------------------------------------
@@ -173,7 +174,7 @@ class PyModuleInfo:
 def parse_python_module(path: Path) -> PyModuleInfo:
     """Analysiert eine Python-Datei rein statisch per ast.parse (ohne Import-Seiteneffekte)."""
     src = path.read_text(encoding="utf-8", errors="replace")
-    rel = path.relative_to(ROOT_DIR).as_posix()
+    rel = path.relative_to(REPO_ROOT).as_posix()
     tree = ast.parse(src, filename=str(path))
 
     info = PyModuleInfo(
@@ -444,7 +445,7 @@ def parse_typst_template(path: Path) -> TypstTemplateInfo:
     """Analysiert eine .typ-Vorlage statisch (Kopfkommentar, Imports, @param, sys.inputs, #let-Funktionen)."""
     src = path.read_text(encoding="utf-8", errors="replace")
     lines = src.splitlines()
-    rel = path.relative_to(ROOT_DIR).as_posix()
+    rel = path.relative_to(REPO_ROOT).as_posix()
 
     # 1. Kopfkommentar (führende //-Zeilen ohne @param und Trennlinien)
     header_lines: list[str] = []
@@ -523,7 +524,7 @@ def render_assets_section(templates: list[TypstTemplateInfo], version: str) -> s
         "",
         f"> **Version:** `v{version}` | **Typst-Vorlagen:** {len(templates)} | [← Zurück zum Index](../CODE_REFERENZ.md)",
         "",
-        "Automatisch aus den `.typ`-Vorlagen (`assets/templates/`) sowie der Ordnerstruktur unter `assets/` generiert.",
+        "Automatisch aus den `.typ`-Vorlagen (`templates/`) sowie der Ordnerstruktur unter `desktop/assets/` generiert.",
         "",
         "## Inhaltsverzeichnis (Typst-Vorlagen)",
         "",
@@ -615,7 +616,7 @@ def render_index(
         f"# Code-Referenz: {name}\n"
         "\n"
         f"- **Version:** `v{version}`\n"
-        "- **Generator:** `uv run python tools/generate_docs.py`\n"
+        "- **Generator:** `uv run python desktop/tools/generate_docs.py`\n"
         "\n"
         "> Automatisch und deterministisch aus Python-AST (`ast`) und Typst-Vorlagen generiert.\n"
         "\n"
@@ -623,23 +624,23 @@ def render_index(
         "\n"
         "| Bereich | Referenzdatei | Umfang |\n"
         "| :--- | :--- | :--- |\n"
-        f"| **Einstieg & Werkzeuge** (`main.py`, `tools/`, …) | [referenz/root.md](referenz/root.md) | {counts['root']} Python-Dateien |\n"
-        f"| **Kernlogik** (`core/`) | [referenz/core.md](referenz/core.md) | {counts['core']} Module |\n"
-        f"| **Benutzeroberfläche** (`ui/`) | [referenz/ui.md](referenz/ui.md) | {counts['ui']} Module |\n"
-        f"| **Plugins** (`plugins/`, API v2.1) | [referenz/plugins.md](referenz/plugins.md) | {counts['plugins']} Plugins |\n"
-        f"| **Assets & Typst-Vorlagen** (`assets/`) | [referenz/assets.md](referenz/assets.md) | {counts['assets']} `.typ`-Vorlagen |\n"
+        f"| **Einstieg & Werkzeuge** (`desktop/main.py`, `desktop/tools/`) | [referenz/root.md](referenz/root.md) | {counts['root']} Python-Dateien |\n"
+        f"| **Kernlogik** (`core/cooklang_core/` & `desktop/core/`) | [referenz/core.md](referenz/core.md) | {counts['core']} Module |\n"
+        f"| **Benutzeroberfläche** (`desktop/ui/`) | [referenz/ui.md](referenz/ui.md) | {counts['ui']} Module |\n"
+        f"| **Plugins** (`desktop/plugins/`, API v2.1) | [referenz/plugins.md](referenz/plugins.md) | {counts['plugins']} Plugins |\n"
+        f"| **Assets & Typst-Vorlagen** (`templates/` & `desktop/assets/`) | [referenz/assets.md](referenz/assets.md) | {counts['assets']} `.typ`-Vorlagen |\n"
         "\n"
         "## Pflegehinweis\n"
         "\n"
         "```powershell\n"
         "# Referenzdateien neu erzeugen\n"
-        "uv run python tools/generate_docs.py\n"
+        "uv run python desktop/tools/generate_docs.py\n"
         "\n"
         "# Referenz + Versionsnummern & markierte Abschnitte in README.md / README.en.md abgleichen\n"
-        "uv run python tools/generate_docs.py --sync-readme\n"
+        "uv run python desktop/tools/generate_docs.py --sync-readme\n"
         "\n"
         "# Prüfen, ob alle generierten Dateien aktuell sind (ohne Änderungen zu schreiben)\n"
-        "uv run python tools/generate_docs.py --check\n"
+        "uv run python desktop/tools/generate_docs.py --check\n"
         "```\n"
     )
 
@@ -777,10 +778,17 @@ def collect_and_generate(*, sync_readme: bool = False, check_only: bool = False)
     if tools_dir.is_dir():
         root_files.extend(sorted(p for p in tools_dir.glob("*.py") if p.is_file()))
 
-    core_files = sorted(p for p in (ROOT_DIR / "core").glob("*.py") if p.is_file())
+    core_files = []
+    shared_core = REPO_ROOT / "core" / "cooklang_core"
+    if shared_core.is_dir():
+        core_files.extend(sorted(p for p in shared_core.glob("*.py") if p.is_file()))
+    core_files.extend(sorted(p for p in (ROOT_DIR / "core").glob("*.py") if p.is_file()))
     ui_files = sorted(p for p in (ROOT_DIR / "ui").glob("*.py") if p.is_file())
     plugin_files = sorted(p for p in (ROOT_DIR / "plugins").glob("*.py") if p.is_file())
-    typst_files = sorted(p for p in (ROOT_DIR / "assets" / "templates").glob("*.typ") if p.is_file())
+    typst_files = []
+    for tpl_dir in (REPO_ROOT / "templates", ROOT_DIR / "assets" / "templates"):
+        if tpl_dir.is_dir():
+            typst_files.extend(sorted(p for p in tpl_dir.glob("*.typ") if p.is_file()))
 
     root_mods = [parse_python_module(p) for p in root_files]
     core_mods = [parse_python_module(p) for p in core_files]
@@ -831,11 +839,11 @@ def collect_and_generate(*, sync_readme: bool = False, check_only: bool = False)
     changed_files: list[str] = []
     for out_path, content in outputs.items():
         if _write_or_check(out_path, content, check_only=check_only):
-            changed_files.append(out_path.relative_to(ROOT_DIR).as_posix())
+            changed_files.append(out_path.relative_to(REPO_ROOT).as_posix())
 
     if sync_readme:
         for fname, lang in (("README.md", "de"), ("README.en.md", "en")):
-            rpath = ROOT_DIR / fname
+            rpath = REPO_ROOT / fname
             r_changed, r_notes = sync_readme_file(
                 rpath,
                 version,
@@ -853,7 +861,7 @@ def collect_and_generate(*, sync_readme: bool = False, check_only: bool = False)
             print("Veraltete Dokumentationsdateien erkannt:")
             for cf in changed_files:
                 print(f"  - {cf}")
-            print("Bitte aktualisieren mit: uv run python tools/generate_docs.py")
+            print("Bitte aktualisieren mit: uv run python desktop/tools/generate_docs.py")
             return 1
         print("Dokumentation ist aktuell.")
         return 0

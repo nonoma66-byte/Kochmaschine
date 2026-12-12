@@ -307,3 +307,20 @@ def test_pantry_expiry_low_stock_recipe_match_and_roundtrip(tmp_path: Path) -> N
     reloaded = load_pantry(out_toml)
     assert len(reloaded.all_items()) == len(pantry.all_items())
     assert expiring_items(reloaded, within_days=7, today=date(2026, 12, 12))[0].name == "Milch"
+
+
+def test_resolve_cook2json_binary_finds_nuitka_standalone_exe(tmp_path: Path, monkeypatch) -> None:
+    import sys
+
+    from cooklang_core import resolve_cook2json_binary
+
+    fake_dist = tmp_path / "main.dist"
+    fake_bin = fake_dist / "assets" / "bin" / ("cook2json.exe" if sys.platform == "win32" else "cook2json")
+    fake_bin.parent.mkdir(parents=True)
+    fake_bin.write_bytes(b"stub")
+    fake_exe = fake_dist / "KochmaschinePY.exe"
+    fake_exe.write_bytes(b"stub")
+
+    monkeypatch.delenv("COOK2JSON_BIN", raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    assert resolve_cook2json_binary() == fake_bin.resolve()
