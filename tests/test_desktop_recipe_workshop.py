@@ -73,6 +73,12 @@ def test_recipe_tree_search_filters_and_crud(tmp_path: Path) -> None:
     assert moved == new_dir / "Roter_Linseneintopf.cook"
     assert (new_dir / "Roter_Linseneintopf.jpg").is_file()
 
+    # Drag-and-Drop-Zielauflösung & Drop zurück in den Hauptordner
+    tree._on_recipe_dropped(moved, work_recipes)
+    assert (work_recipes / "Roter_Linseneintopf.cook").is_file()
+    assert (work_recipes / "Roter_Linseneintopf.jpg").is_file()
+    assert not moved.exists()
+
 
 def test_cook_editor_highlighting_snippets_and_element_detection() -> None:
     _ensure_qapp()

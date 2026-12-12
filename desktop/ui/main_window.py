@@ -29,9 +29,11 @@ from core.settings import AppSettings
 from core.themes import BUILTIN_THEMES, Theme, load_all_themes
 from ui.command_palette import CommandPalette, PaletteCommand
 from ui.cook_editor import CookEditor
+from ui.menu_planner_view import MenuPlannerView
 from ui.plugin_dialog import PluginManagerDialog
 from ui.recipe_preview import RecipePreviewPanel
 from ui.recipe_tree import RecipeTreePanel
+from ui.shopping_view import ShoppingView
 
 
 def _make_placeholder_view(title: str, subtitle: str) -> QWidget:
@@ -97,6 +99,8 @@ class MainWindow(QMainWindow):
 
         if self.recipes_dir is not None and self.recipes_dir.is_dir():
             self.recipe_tree.set_root_dir(self.recipes_dir)
+            self.menu_view.set_recipes_dir(self.recipes_dir)
+            self.shopping_view.set_recipes_dir(self.recipes_dir)
             self.statusBar().showMessage(f"Rezepte-Ordner geladen: {self.recipes_dir}", 4000)
         else:
             self.statusBar().showMessage("Kochmaschine bereit — wähle deinen Rezepte/-Ordner unter Datei.")
@@ -154,19 +158,24 @@ class MainWindow(QMainWindow):
         editor_lay.addWidget(self.editor, stretch=1)
 
         self.register_view_mode("recipes", tr("view.recipes"), editor_page)
-        self.register_view_mode(
-            "menu",
-            tr("view.menu"),
-            _make_placeholder_view("Wochenplaner (.menu)", "Wochenraster Mo–So (Phase 2, Stufe 2)."),
+
+        self.menu_view = MenuPlannerView(self, theme=self.theme)
+        self.menu_view.menuSaved.connect(self._on_menu_saved)
+        self.menu_view.openRecipeRequested.connect(self._on_tree_recipe_selected)
+        self.menu_view.openShoppingRequested.connect(self.open_shopping_for_menu)
+        self.register_view_mode("menu", tr("view.menu"), self.menu_view)
+
+        self.shopping_view = ShoppingView(self, theme=self.theme)
+        self.shopping_view.shoppingListSaved.connect(
+            lambda p: self.statusBar().showMessage(f"Einkaufsliste gespeichert: {p.name}", 3000)
         )
         self.register_view_mode(
             "shopping",
             tr("view.shopping"),
-            _make_placeholder_view(
-                "Wagenkunde (Einkaufsliste)",
-                "Gruppiert nach config/aisle.conf (Phase 2, Stufe 2).",
-            ),
+            self.shopping_view,
+            on_activate=self.shopping_view.rebuild_shopping_list,
         )
+
         self.register_view_mode(
             "pantry",
             tr("view.pantry"),
@@ -215,6 +224,7 @@ class MainWindow(QMainWindow):
         m_file.addSeparator()
         m_file.addAction("Rezept öffnen…", self.open_file_dialog, QKeySequence("Ctrl+O"))
         m_file.addAction("Speichern", self.save_current_file, QKeySequence("Ctrl+S"))
+        m_file.addAction("Rezept in Ordner verschieben…", self.move_current_recipe)
         m_file.addAction("Foto importieren…", lambda: self.recipe_preview.prompt_import_photo(as_step_image=False))
         m_file.addSeparator()
         m_file.addAction("Beenden", self.close, QKeySequence("Ctrl+Q"))
@@ -352,9 +362,25 @@ class MainWindow(QMainWindow):
         self.editor.apply_theme(theme)
         self.recipe_tree.apply_theme(theme)
         self.recipe_preview.apply_theme(theme)
+        self.menu_view.apply_theme(theme)
+        self.shopping_view.apply_theme(theme)
+
+    def _register_core_event_bus(self) -> None:
+        """Verdrahtet die entkoppelten Ansichten ausschließlich über den Event-Bus (Leitplanke 2)."""
+        self.plugin_manager.register_event("on_menu_changed", lambda _path=None: self.shopping_view.refresh())
+        self.plugin_manager.register_event(
+            "on_recipe_saved", lambda _path=None: self.shopping_view.rebuild_shopping_list()
+        )
+        self.plugin_manager.register_event("on_recipe_moved", lambda _old=None, _new=None: self.menu_view.refresh_menu_list())
+        self.plugin_manager.register_event("on_pantry_changed", lambda _path=None: self.shopping_view.rebuild_shopping_list())
+        self.plugin_manager.register_event(
+            "on_recipes_dir_changed",
+            lambda folder: (self.menu_view.set_recipes_dir(folder), self.shopping_view.set_recipes_dir(folder)),
+        )
 
     def _load_plugins(self) -> None:
         self.plugin_manager.load_all(disabled_ids=self.settings.disabled_plugins)
+        self._register_core_event_bus()
         for key, theme in self.plugin_manager.plugin_themes.items():
             self.themes[key] = theme
         self._rebuild_theme_menu()
@@ -423,6 +449,22 @@ class MainWindow(QMainWindow):
                 recipe_path=self.current_file,
                 preserve_servings=True,
             )
+        rel_display = (
+            new_path.relative_to(self.recipes_dir).as_posix()
+            if self.recipes_dir is not None and new_path.is_relative_to(self.recipes_dir)
+            else new_path.name
+        )
+        self.statusBar().showMessage(f"Rezept verschoben/umbenannt: {rel_display}", 3500)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_recipe_moved", old_path, new_path)
+
+    def move_current_recipe(self) -> None:
+        """Verschiebt das aktuell geöffnete oder im Baum markierte Rezept in einen anderen Ordner."""
+        target = self.current_file or self.recipe_tree.selected_recipe_path()
+        if target is None or not target.is_file():
+            self.recipe_tree.prompt_move_selected_recipe()
+            return
+        self.recipe_tree._prompt_move_recipe(target)
 
     def _on_editor_debounced(self, text: str) -> None:
         self.recipe_preview.update_from_source(
@@ -468,9 +510,25 @@ class MainWindow(QMainWindow):
         if chosen:
             self.open_file(Path(chosen))
 
+    def _on_menu_saved(self, menu_path: Path) -> None:
+        self.statusBar().showMessage(f"Wochenplan gespeichert: {menu_path.name}", 3000)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_menu_changed", menu_path)
+
+    def open_shopping_for_menu(self, menu_path: Path) -> None:
+        self.shopping_view.select_menu_file(menu_path)
+        self.switch_view_mode("shopping")
+
     def open_file(self, path: Path) -> None:
         resolved = path.resolve()
         if not resolved.is_file():
+            return
+        if resolved.suffix.lower() == ".menu":
+            if self.recipes_dir is None:
+                self.set_recipes_dir(resolved.parent)
+            self.menu_view.refresh_menu_list(select_path=resolved)
+            self.switch_view_mode("menu")
+            self.statusBar().showMessage(f"Wochenplan geöffnet: {resolved.name}", 3000)
             return
         self.current_file = resolved
         text = resolved.read_text(encoding="utf-8")
@@ -538,6 +596,12 @@ class MainWindow(QMainWindow):
             PaletteCommand("Rezept öffnen…", "Ctrl+O", self.open_file_dialog, "datei open cook"),
             PaletteCommand("Rezept speichern", "Ctrl+S", self.save_current_file, "datei save"),
             PaletteCommand(
+                "Rezept in Ordner verschieben…",
+                "",
+                self.move_current_recipe,
+                "verschieben move ordner katalog",
+            ),
+            PaletteCommand(
                 "Foto importieren (Titelbild)…",
                 "",
                 lambda: self.recipe_preview.prompt_import_photo(as_step_image=False),
@@ -547,7 +611,19 @@ class MainWindow(QMainWindow):
             PaletteCommand("Rezepte-Baum aktualisieren", "", self.recipe_tree.refresh, "reload refresh"),
             PaletteCommand("Ansicht: Rezepte", "Ctrl+1", lambda: self.switch_view_mode("recipes"), "ansicht editor"),
             PaletteCommand("Ansicht: Wochenplan", "Ctrl+2", lambda: self.switch_view_mode("menu"), "ansicht menu"),
+            PaletteCommand(
+                "Neuen Wochenplan anlegen (Mo–So)",
+                "",
+                lambda: (self.switch_view_mode("menu"), self.menu_view.create_new_week_plan()),
+                "wochenplan neu menu kw",
+            ),
             PaletteCommand("Ansicht: Wagenkunde", "Ctrl+3", lambda: self.switch_view_mode("shopping"), "einkauf liste"),
+            PaletteCommand(
+                "Supermarkt-Gänge (aisle.conf) bearbeiten…",
+                "",
+                self.shopping_view.edit_aisle_conf,
+                "aisle gaenge einkauf sortierung",
+            ),
             PaletteCommand("Ansicht: Vorratskammer", "Ctrl+4", lambda: self.switch_view_mode("pantry"), "pantry vorrat"),
             PaletteCommand("Plugins verwalten…", "", self.open_plugin_manager, "plugin erweiterung"),
             PaletteCommand("Menüleiste umschalten", "Ctrl+M", self.toggle_menubar, "menue ansicht"),

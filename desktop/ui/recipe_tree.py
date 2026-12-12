@@ -6,8 +6,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QMimeData, Qt, QUrl, Signal
+from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
     QInputDialog,
@@ -84,6 +86,62 @@ def _index_recipe_file(cook_path: Path) -> _RecipeEntry:
     )
 
 
+class _DraggableRecipeTree(QTreeWidget):
+    """QTreeWidget mit sauberem Drag-and-Drop von Rezepten in Unterordner oder den Hauptordner."""
+
+    recipeDropRequested = Signal(Path, Path)  # (src_recipe_path, target_dir)
+
+    def __init__(self, get_root_dir, parent=None) -> None:
+        super().__init__(parent)
+        self._get_root_dir = get_root_dir
+        self.setHeaderHidden(True)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+
+    def mimeData(self, items: list[QTreeWidgetItem]) -> QMimeData:
+        """Hängt lokale `.cook`-Dateipfade als URLs an, damit auch andere Ansichten (z. B. Wochenplaner) Drops annehmen."""
+        mime = super().mimeData(items)
+        urls: list[QUrl] = []
+        for item in items:
+            if item.data(0, _ROLE_KIND) == "recipe":
+                p = item.data(0, _ROLE_PATH)
+                if isinstance(p, Path) and p.is_file():
+                    urls.append(QUrl.fromLocalFile(str(p)))
+        if urls:
+            mime.setUrls(urls)
+        return mime
+
+    def resolve_drop_dir(self, target_item: QTreeWidgetItem | None) -> Path | None:
+        """Bestimmt den Zielordner für einen Drop (Ordner, Elternordner eines Rezepts oder Hauptordner)."""
+        if target_item is not None:
+            t_path = target_item.data(0, _ROLE_PATH)
+            t_kind = target_item.data(0, _ROLE_KIND)
+            if isinstance(t_path, Path):
+                return t_path if t_kind == "dir" else t_path.parent
+        return self._get_root_dir()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        dragged = self.currentItem()
+        if dragged is None or dragged.data(0, _ROLE_KIND) != "recipe":
+            event.ignore()
+            return
+
+        src_path = dragged.data(0, _ROLE_PATH)
+        if not isinstance(src_path, Path) or not src_path.is_file():
+            event.ignore()
+            return
+
+        target_item = self.itemAt(event.position().toPoint())
+        target_dir = self.resolve_drop_dir(target_item)
+        # Qt soll den Baum nicht selbst umsortieren — move_recipe + refresh erledigen das atomar.
+        event.ignore()
+        if target_dir is not None and target_dir.is_dir() and target_dir.resolve() != src_path.parent.resolve():
+            self.recipeDropRequested.emit(src_path, target_dir)
+
+
 class RecipeTreePanel(QWidget):
     """Linke Seitenleiste: Ordnerbaum, Suche, Tag-/Gang-Filter, `+ Rezept`, `+ Ordner`, Umbenennen/Verschieben."""
 
@@ -110,7 +168,7 @@ class RecipeTreePanel(QWidget):
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(6)
 
-        # Aktionszeile: + Rezept | + Ordner | Aktualisieren
+        # Aktionszeile: + Rezept | + Ordner | Verschieben | Aktualisieren
         act_row = QHBoxLayout()
         act_row.setSpacing(4)
 
@@ -122,6 +180,12 @@ class RecipeTreePanel(QWidget):
         self.btn_new_folder.setToolTip("Neuen Unterordner in Rezepte/ anlegen")
         self.btn_new_folder.clicked.connect(self.prompt_new_folder)
 
+        self.btn_move_recipe = QPushButton("↪")
+        self.btn_move_recipe.setFixedWidth(28)
+        self.btn_move_recipe.setToolTip("Markiertes Rezept in einen anderen Ordner verschieben")
+        self.btn_move_recipe.setEnabled(False)
+        self.btn_move_recipe.clicked.connect(self.prompt_move_selected_recipe)
+
         self.btn_refresh = QPushButton("↻")
         self.btn_refresh.setFixedWidth(28)
         self.btn_refresh.setToolTip("Ordnerbaum neu aus dem Dateisystem einlesen")
@@ -129,6 +193,7 @@ class RecipeTreePanel(QWidget):
 
         act_row.addWidget(self.btn_new_recipe)
         act_row.addWidget(self.btn_new_folder)
+        act_row.addWidget(self.btn_move_recipe)
         act_row.addWidget(self.btn_refresh)
         layout.addLayout(act_row)
 
@@ -155,13 +220,14 @@ class RecipeTreePanel(QWidget):
         flt_row.addWidget(self.tag_combo, stretch=1)
         layout.addLayout(flt_row)
 
-        # Ordner-Baum
-        self.tree = QTreeWidget()
-        self.tree.setHeaderHidden(True)
+        # Ordner-Baum (mit Drag-and-Drop für Rezepte)
+        self.tree = _DraggableRecipeTree(lambda: self._root_dir, self)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._show_context_menu)
         self.tree.itemClicked.connect(self._on_item_activated)
         self.tree.itemActivated.connect(self._on_item_activated)
+        self.tree.currentItemChanged.connect(self._on_current_item_changed)
+        self.tree.recipeDropRequested.connect(self._on_recipe_dropped)
         layout.addWidget(self.tree, stretch=1)
 
         # Status-/Ordnerzeile
@@ -336,6 +402,7 @@ class RecipeTreePanel(QWidget):
                 dir_item = QTreeWidgetItem([f"📁 {child.name}"])
                 dir_item.setData(0, _ROLE_PATH, child.resolve())
                 dir_item.setData(0, _ROLE_KIND, "dir")
+                dir_item.setFlags((dir_item.flags() | Qt.ItemFlag.ItemIsDropEnabled) & ~Qt.ItemFlag.ItemIsDragEnabled)
                 sub_count = self._populate_dir(child, dir_item, has_filter=has_filter)
                 if has_filter and sub_count == 0:
                     continue
@@ -352,6 +419,7 @@ class RecipeTreePanel(QWidget):
                 item = QTreeWidgetItem([f"{icon}{entry.title}"])
                 item.setData(0, _ROLE_PATH, entry.path)
                 item.setData(0, _ROLE_KIND, "recipe")
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsDragEnabled | Qt.ItemFlag.ItemIsDropEnabled)
                 tip_parts = [entry.path.name]
                 if entry.course:
                     tip_parts.append(f"Gang: {entry.course}")
@@ -412,6 +480,37 @@ class RecipeTreePanel(QWidget):
         if isinstance(p, Path):
             return p if kind == "dir" else p.parent
         return self._root_dir
+
+    def _on_current_item_changed(self, current: QTreeWidgetItem | None, _prev=None) -> None:
+        is_recipe = current is not None and current.data(0, _ROLE_KIND) == "recipe"
+        self.btn_move_recipe.setEnabled(is_recipe)
+
+    def _on_recipe_dropped(self, src_path: Path, target_dir: Path) -> None:
+        try:
+            self.move_recipe(src_path, target_dir)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Verschieben", str(exc))
+
+    def selected_recipe_path(self) -> Path | None:
+        """Liefert den Pfad des aktuell markierten Rezepts im Baum (oder None)."""
+        item = self.tree.currentItem()
+        if item is not None and item.data(0, _ROLE_KIND) == "recipe":
+            p = item.data(0, _ROLE_PATH)
+            if isinstance(p, Path) and p.is_file():
+                return p
+        return None
+
+    def prompt_move_selected_recipe(self) -> None:
+        """Öffnet den Verschieben-Dialog für das aktuell im Baum markierte Rezept."""
+        path = self.selected_recipe_path()
+        if path is None:
+            QMessageBox.information(
+                self,
+                "Rezept verschieben",
+                "Bitte wähle zuerst ein Rezept im Baum aus (oder ziehe es per Drag & Drop auf einen Ordner).",
+            )
+            return
+        self._prompt_move_recipe(path)
 
     def _on_item_activated(self, item: QTreeWidgetItem, _col: int = 0) -> None:
         if item.data(0, _ROLE_KIND) == "recipe":

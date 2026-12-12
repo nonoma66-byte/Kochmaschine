@@ -34,8 +34,8 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 - [x] Foto-Import-Dialog (automatische Skalierung & Ablage als `Rezeptname.jpg` / `Rezeptname.<n>.jpg`) integrieren
 
 ### Stufe 2: Wochenplan & Einkaufsliste („Wagenkunde“)
-- [ ] Visuelle Wochenplan-Ansicht (`menu_planner_view.py`) zum Bearbeiten von `.menu`-Dateien
-- [ ] Einkaufslisten-Ansicht (`shopping_view.py`) mit Generierung aus Rezepten/Wochenplan, Sortierung nach `aisle.conf` und Abhak-Funktion
+- [x] Visuelle Wochenplan-Ansicht (`menu_planner_view.py`) zum Bearbeiten von `.menu`-Dateien (inkl. Klick-Auswahl, Drag & Drop aus dem Rezepte-Baum, Portions-Spinboxen & Neue-Woche-Generator)
+- [x] Einkaufslisten-Ansicht (`shopping_view.py`) mit Generierung aus Rezepten/Wochenplan, Sortierung nach `aisle.conf`, Pantry-Abgleich, Abhak-Funktion (`.shopping-checked`) & `.shopping-list`-Export
 
 ### Stufe 3: Pantry & Typst-Alltagsdruck
 - [ ] Vorratskammer-Ansicht (`pantry_view.py`) für `pantry.toml` inkl. Ablauf-Warnungen und „Was kann ich kochen?“-Filter
