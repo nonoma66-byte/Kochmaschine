@@ -88,6 +88,7 @@ if (-not $SkipNuitka) {
         "--include-qt-plugins=sensible",
         "--include-module=PySide6.QtSvg",
         "--include-package=jinja2",
+        "--include-package=cooklang_core",
         "--include-data-dir=assets=assets",
         "--output-dir=build_nuitka",
         "--output-filename=KochmaschinePY.exe"

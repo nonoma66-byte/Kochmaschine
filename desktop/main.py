@@ -6,6 +6,11 @@ import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+# Gemeinsamen Qt-freien `cooklang_core`-Ordner im Dev-Modus auf sys.path legen
+_SHARED_CORE_DIR = Path(__file__).resolve().parent.parent / "core"
+if _SHARED_CORE_DIR.is_dir() and str(_SHARED_CORE_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_CORE_DIR))
+
 from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication

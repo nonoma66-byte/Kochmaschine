@@ -29,9 +29,9 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 
 ### Stufe 1: Grundgerüst & Rezept-Werkstatt
 - [x] SchreibmaschinePY v5.0.0.0-Baukasten (`transfer.md`) als schlanke Ausgangsbasis nach `desktop/` übernehmen und Autoren-Module entfernen (Plugin-API v2.1 unverändert behalten)
-- [ ] Linken Ordner-Browser (`recipe_tree.py`) für `Rezepte/` inkl. „+ Ordner“, Tag-/Course-Filter und Suche umsetzen
-- [ ] `.cook`-Editor mit Syntax-Highlighting (`cook_highlighter.py`) und Live-Vorschau (Nährwerte, Skalierung, Bilder) bauen
-- [ ] Foto-Import-Dialog (automatische Skalierung & Ablage als `Rezeptname.jpg`) integrieren
+- [x] Linken Ordner-Browser (`recipe_tree.py`) für `Rezepte/` inkl. „+ Ordner“, „+ Rezept“, Umbenennen/Verschieben, Tag-/Course-Filter und Suche umsetzen
+- [x] `.cook`-Editor (`cook_editor.py`) mit Syntax-Highlighting (`cook_highlighter.py`) und Live-Vorschau (`recipe_preview.py`: Nährwerte, Skalierung, Bilder) bauen
+- [x] Foto-Import-Dialog (automatische Skalierung & Ablage als `Rezeptname.jpg` / `Rezeptname.<n>.jpg`) integrieren
 
 ### Stufe 2: Wochenplan & Einkaufsliste („Wagenkunde“)
 - [ ] Visuelle Wochenplan-Ansicht (`menu_planner_view.py`) zum Bearbeiten von `.menu`-Dateien

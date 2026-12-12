@@ -7,10 +7,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMenu,
-    QPlainTextEdit,
+    QMessageBox,
+    QPushButton,
     QSplitter,
     QStackedWidget,
     QTabWidget,
@@ -19,13 +21,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from cooklang_core import validate_cook_syntax
 from core.i18n import tr
 from core.plugins import PluginManager
 from core.regex_store import RegexPatternStore
 from core.settings import AppSettings
 from core.themes import BUILTIN_THEMES, Theme, load_all_themes
 from ui.command_palette import CommandPalette, PaletteCommand
+from ui.cook_editor import CookEditor
 from ui.plugin_dialog import PluginManagerDialog
+from ui.recipe_preview import RecipePreviewPanel
+from ui.recipe_tree import RecipeTreePanel
 
 
 def _make_placeholder_view(title: str, subtitle: str) -> QWidget:
@@ -49,7 +55,7 @@ def _make_placeholder_view(title: str, subtitle: str) -> QWidget:
 
 
 class MainWindow(QMainWindow):
-    """Schlankes Grundgerüst für Kochmaschine Desktop (PySide6 + Plugin-API v2.1)."""
+    """Hauptfenster von Kochmaschine Desktop (PySide6 + cooklang-core + Plugin-API v2.1)."""
 
     def __init__(
         self,
@@ -75,19 +81,25 @@ class MainWindow(QMainWindow):
         self._active_mode: str = "recipes"
 
         self.setWindowTitle(tr("app.title"))
-        self.resize(1220, 780)
+        self.resize(1280, 800)
 
-        self._report("Baue Oberfläche…", 0.50)
+        self._report("Baue Rezept-Werkstatt…", 0.50)
         self._build_layout()
         self._build_menus_and_toolbar()
 
-        self._report("Lade Plugins (API v2.1)…", 0.70)
+        self._report("Lade Plugins (API v2.1)…", 0.72)
         self.plugin_manager = PluginManager(self)
+        self.editor.set_plugin_manager(self.plugin_manager)
         self._load_plugins()
 
         self._setup_shortcuts()
         self.apply_theme(self.theme)
-        self.statusBar().showMessage("Kochmaschine bereit.")
+
+        if self.recipes_dir is not None and self.recipes_dir.is_dir():
+            self.recipe_tree.set_root_dir(self.recipes_dir)
+            self.statusBar().showMessage(f"Rezepte-Ordner geladen: {self.recipes_dir}", 4000)
+        else:
+            self.statusBar().showMessage("Kochmaschine bereit — wähle deinen Rezepte/-Ordner unter Datei.")
 
     # ------------------------------------------------------------------
     # Layout & Grundansichten
@@ -95,23 +107,53 @@ class MainWindow(QMainWindow):
     def _build_layout(self) -> None:
         self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
 
-        # Linke Seitenleiste (Rezepte-Baum & Plugin-Tabs)
+        # Linke Seitenleiste: Live-Ordnerbaum & Plugin-Tabs
         self.left_tabs = QTabWidget(self.splitter)
-        self.left_tabs.setMinimumWidth(200)
-        self._recipes_tree_placeholder = _make_placeholder_view(
-            "Rezepte-Ordner",
-            "Hier folgt der Live-Ordnerbaum für Rezepte/ (Phase 2, Stufe 1).",
-        )
-        self.left_tabs.addTab(self._recipes_tree_placeholder, tr("view.recipes"))
+        self.left_tabs.setMinimumWidth(220)
+        self.recipe_tree = RecipeTreePanel(self, theme=self.theme)
+        self.recipe_tree.recipeSelected.connect(self._on_tree_recipe_selected)
+        self.recipe_tree.recipeCreated.connect(self._on_tree_recipe_created)
+        self.recipe_tree.recipeRenamed.connect(self._on_tree_recipe_renamed)
+        self.left_tabs.addTab(self.recipe_tree, tr("view.recipes"))
 
         # Mitte: QStackedWidget für die 4 Hauptansichten + Plugin-Ansichten
         self.stack = QStackedWidget(self.splitter)
 
-        self.editor = QPlainTextEdit()
-        self.editor.setPlaceholderText(
-            "Cooklang-Rezept (.cook) hier bearbeiten oder über Datei → Rezepte-Ordner öffnen…"
-        )
-        self.register_view_mode("recipes", tr("view.recipes"), self.editor)
+        # Rezept-Editor inkl. kompakter Cooklang-Schnellleiste
+        editor_page = QWidget()
+        editor_lay = QVBoxLayout(editor_page)
+        editor_lay.setContentsMargins(0, 0, 0, 0)
+        editor_lay.setSpacing(4)
+
+        snippet_bar = QHBoxLayout()
+        snippet_bar.setContentsMargins(6, 4, 6, 2)
+        snippet_bar.setSpacing(4)
+        self.editor = CookEditor(editor_page, theme=self.theme)
+        self.editor.contentChangedDebounced.connect(self._on_editor_debounced)
+        self.editor.dirtyChanged.connect(self._update_window_title)
+
+        for lbl, tip, cb in (
+            ("== Abschnitt", "Cooklang-Sektion einfügen", self.editor.insert_section),
+            ("@ Zutat", "Zutat mit Menge einfügen", self.editor.insert_ingredient),
+            ("# Utensil", "Küchenutensil einfügen", self.editor.insert_cookware),
+            ("~ Timer", "Timer (s/min/h) einfügen", self.editor.insert_timer),
+            ("> Hinweis", "Hinweisblock einfügen", self.editor.insert_note),
+        ):
+            btn = QPushButton(lbl)
+            btn.setToolTip(tip)
+            btn.clicked.connect(cb)
+            snippet_bar.addWidget(btn)
+        snippet_bar.addStretch()
+
+        self.btn_save_inline = QPushButton("💾 Speichern")
+        self.btn_save_inline.setToolTip("Aktuelles Rezept speichern (Strg+S)")
+        self.btn_save_inline.clicked.connect(self.save_current_file)
+        snippet_bar.addWidget(self.btn_save_inline)
+
+        editor_lay.addLayout(snippet_bar)
+        editor_lay.addWidget(self.editor, stretch=1)
+
+        self.register_view_mode("recipes", tr("view.recipes"), editor_page)
         self.register_view_mode(
             "menu",
             tr("view.menu"),
@@ -134,20 +176,17 @@ class MainWindow(QMainWindow):
             ),
         )
 
-        # Rechte Seitenleiste (Vorschau / Warenkunde-Hinweise / Plugin-Tabs)
+        # Rechte Seitenleiste: Live-Vorschau (Skalierung, Nährwerte, Bilder, Foto-Import) + Plugin-Tabs
         self.right_tabs = QTabWidget(self.splitter)
-        self.right_tabs.setMinimumWidth(220)
-        self._preview_placeholder = _make_placeholder_view(
-            "Live-Vorschau",
-            "Portionsskalierung, Nährwert-Leiste und Rezeptbild (Phase 2, Stufe 1).",
-        )
-        self.right_tabs.addTab(self._preview_placeholder, "Vorschau")
+        self.right_tabs.setMinimumWidth(280)
+        self.recipe_preview = RecipePreviewPanel(self, theme=self.theme)
+        self.recipe_preview.mediaUpdated.connect(self._on_media_updated)
+        self.right_tabs.addTab(self.recipe_preview, "Vorschau")
 
-        self.splitter.setSizes([250, 650, 320])
+        self.splitter.setSizes([260, 620, 400])
         self.setCentralWidget(self.splitter)
 
     def _build_menus_and_toolbar(self) -> None:
-        # Kompakte Ansichten-Toolbar
         self.mode_toolbar = QToolBar("Ansichten", self)
         self.mode_toolbar.setMovable(False)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.mode_toolbar)
@@ -166,14 +205,17 @@ class MainWindow(QMainWindow):
             self._mode_actions[mode_id] = act
         self._mode_actions["recipes"].setChecked(True)
 
-        # Menüleiste
         mb = self.menuBar()
         mb.setVisible(self.settings.show_menubar)
 
         m_file = mb.addMenu(tr("menu.file"))
         m_file.addAction("Rezepte-Ordner wählen…", self.choose_recipes_dir)
+        m_file.addAction("Neues Rezept…", self.recipe_tree.prompt_new_recipe, QKeySequence("Ctrl+N"))
+        m_file.addAction("Neuer Unterordner…", self.recipe_tree.prompt_new_folder)
+        m_file.addSeparator()
         m_file.addAction("Rezept öffnen…", self.open_file_dialog, QKeySequence("Ctrl+O"))
         m_file.addAction("Speichern", self.save_current_file, QKeySequence("Ctrl+S"))
+        m_file.addAction("Foto importieren…", lambda: self.recipe_preview.prompt_import_photo(as_step_image=False))
         m_file.addSeparator()
         m_file.addAction("Beenden", self.close, QKeySequence("Ctrl+Q"))
 
@@ -204,6 +246,9 @@ class MainWindow(QMainWindow):
     def _setup_shortcuts(self) -> None:
         QShortcut(QKeySequence("Ctrl+P"), self, activated=self.open_command_palette)
         QShortcut(QKeySequence("Ctrl+M"), self, activated=self.toggle_menubar)
+        QShortcut(QKeySequence("Ctrl++"), self, activated=self.editor.zoom_in)
+        QShortcut(QKeySequence("Ctrl+-"), self, activated=self.editor.zoom_out)
+        QShortcut(QKeySequence("Ctrl+0"), self, activated=self.editor.reset_zoom)
 
     # ------------------------------------------------------------------
     # Ansichts-Umschaltung (kompatibel zu PluginManager.register_view_mode)
@@ -273,15 +318,6 @@ class MainWindow(QMainWindow):
                 background-color: {theme.toolbar_bg};
                 color: {theme.toolbar_fg};
             }}
-            QPlainTextEdit {{
-                background-color: {theme.paper_bg};
-                color: {theme.text_fg};
-                border: 1px solid {theme.paper_border};
-                selection-background-color: {theme.selection_bg};
-                padding: 10px;
-                font-family: 'Cascadia Mono', 'Consolas', monospace;
-                font-size: 13px;
-            }}
             QTabWidget::pane {{
                 border: 1px solid {theme.toolbar_border};
                 background-color: {theme.toolbar_bg};
@@ -301,8 +337,21 @@ class MainWindow(QMainWindow):
                 background-color: {theme.button_hover};
                 border-radius: 4px;
             }}
+            QPushButton {{
+                background-color: {theme.paper_bg};
+                color: {theme.toolbar_fg};
+                border: 1px solid {theme.toolbar_border};
+                border-radius: 4px;
+                padding: 3px 8px;
+            }}
+            QPushButton:hover {{
+                background-color: {theme.button_hover};
+            }}
             """
         )
+        self.editor.apply_theme(theme)
+        self.recipe_tree.apply_theme(theme)
+        self.recipe_preview.apply_theme(theme)
 
     def _load_plugins(self) -> None:
         self.plugin_manager.load_all(disabled_ids=self.settings.disabled_plugins)
@@ -328,8 +377,66 @@ class MainWindow(QMainWindow):
             self._load_plugins()
 
     # ------------------------------------------------------------------
-    # Dateien & Rezepte-Ordner
+    # Dateien, Rezepte-Ordner & Live-Synchronisation
     # ------------------------------------------------------------------
+    def _confirm_discard_if_dirty(self) -> bool:
+        if not self.editor.is_dirty:
+            return True
+        reply = QMessageBox.question(
+            self,
+            "Ungespeicherte Änderungen",
+            "Das aktuelle Rezept hat ungespeicherte Änderungen. Zuerst speichern?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+        )
+        if reply == QMessageBox.StandardButton.Save:
+            return self.save_current_file()
+        return reply == QMessageBox.StandardButton.Discard
+
+    def _update_window_title(self, _dirty: bool = False) -> None:
+        marker = " •" if self.editor.is_dirty else ""
+        if self.current_file is not None:
+            self.setWindowTitle(f"{self.current_file.name}{marker} — {tr('app.title')}")
+        else:
+            self.setWindowTitle(f"{tr('app.title')}{marker}")
+
+    def _on_tree_recipe_selected(self, path: Path) -> None:
+        if self.current_file is not None and path.resolve() == self.current_file.resolve():
+            return
+        if not self._confirm_discard_if_dirty():
+            if self.current_file is not None:
+                self.recipe_tree.select_recipe_path(self.current_file)
+            return
+        self.open_file(path)
+
+    def _on_tree_recipe_created(self, path: Path) -> None:
+        self.open_file(path)
+        self.editor.setFocus()
+
+    def _on_tree_recipe_renamed(self, old_path: Path, new_path: Path) -> None:
+        if self.current_file is not None and self.current_file.resolve() == old_path.resolve():
+            self.current_file = new_path.resolve()
+            self._update_window_title()
+            self.recipe_preview.update_from_source(
+                self.editor.toPlainText(),
+                recipe_path=self.current_file,
+                preserve_servings=True,
+            )
+
+    def _on_editor_debounced(self, text: str) -> None:
+        self.recipe_preview.update_from_source(
+            text,
+            recipe_path=self.current_file,
+            preserve_servings=True,
+        )
+
+    def _on_media_updated(self, saved_img: Path) -> None:
+        self.recipe_tree.refresh()
+        if self.current_file is not None:
+            self.recipe_tree.select_recipe_path(self.current_file)
+        self.statusBar().showMessage(f"Foto gespeichert: {saved_img.name}", 3500)
+
     def choose_recipes_dir(self) -> None:
         start = str(self.recipes_dir) if self.recipes_dir and self.recipes_dir.is_dir() else str(Path.home())
         chosen = QFileDialog.getExistingDirectory(self, "Rezepte-Ordner auswählen", start)
@@ -343,11 +450,14 @@ class MainWindow(QMainWindow):
         self.recipes_dir = resolved
         self.settings.recipes_dir = str(resolved)
         self.settings.save()
+        self.recipe_tree.set_root_dir(resolved)
         self.statusBar().showMessage(f"Rezepte-Ordner: {resolved}", 4000)
         if hasattr(self, "plugin_manager"):
             self.plugin_manager.emit("on_recipes_dir_changed", resolved)
 
     def open_file_dialog(self) -> None:
+        if not self._confirm_discard_if_dirty():
+            return
         start = str(self.recipes_dir) if self.recipes_dir and self.recipes_dir.is_dir() else str(Path.home())
         chosen, _ = QFileDialog.getOpenFileName(
             self,
@@ -363,12 +473,15 @@ class MainWindow(QMainWindow):
         if not resolved.is_file():
             return
         self.current_file = resolved
-        self.editor.setPlainText(resolved.read_text(encoding="utf-8"))
-        self.setWindowTitle(f"{resolved.name} — {tr('app.title')}")
+        text = resolved.read_text(encoding="utf-8")
+        self.editor.set_clean_text(text)
+        self.recipe_preview.update_from_source(text, recipe_path=resolved, preserve_servings=False)
+        self.recipe_tree.select_recipe_path(resolved)
+        self._update_window_title()
         self.switch_view_mode("recipes")
-        self.statusBar().showMessage(f"Geöffnet: {resolved}", 3000)
+        self.statusBar().showMessage(f"Geöffnet: {resolved.name}", 3000)
 
-    def save_current_file(self) -> None:
+    def save_current_file(self) -> bool:
         if self.current_file is None:
             start = str(self.recipes_dir) if self.recipes_dir and self.recipes_dir.is_dir() else str(Path.home())
             chosen, _ = QFileDialog.getSaveFileName(
@@ -378,14 +491,35 @@ class MainWindow(QMainWindow):
                 "Cooklang-Rezept (*.cook);;Wochenplan (*.menu)",
             )
             if not chosen:
-                return
+                return False
             self.current_file = Path(chosen).resolve()
 
-        self.current_file.write_text(self.editor.toPlainText(), encoding="utf-8")
-        self.setWindowTitle(f"{self.current_file.name} — {tr('app.title')}")
+        text = self.editor.toPlainText()
+        self.current_file.write_text(text, encoding="utf-8")
+        self.editor.mark_saved()
+        self._update_window_title()
+        self.recipe_preview.update_from_source(text, recipe_path=self.current_file, preserve_servings=True)
+        self.recipe_tree.refresh()
+        self.recipe_tree.select_recipe_path(self.current_file)
         self.statusBar().showMessage(f"Gespeichert: {self.current_file.name}", 2500)
         if hasattr(self, "plugin_manager"):
             self.plugin_manager.emit("on_recipe_saved", self.current_file)
+        return True
+
+    def check_current_syntax(self) -> None:
+        warns = validate_cook_syntax(self.editor.toPlainText())
+        if not warns:
+            QMessageBox.information(
+                self,
+                "Syntax-Prüfung",
+                "✓ Keine Verstöße gegen den Cooklang-Hausstandard (CONSTITUTION.md §3) gefunden.",
+            )
+        else:
+            QMessageBox.warning(
+                self,
+                "Syntax-Prüfung",
+                "Gefundene Hinweise:\n\n• " + "\n• ".join(warns),
+            )
 
     # ------------------------------------------------------------------
     # Befehlspalette & Kernbefehle
@@ -399,8 +533,18 @@ class MainWindow(QMainWindow):
     def get_core_commands(self) -> list[PaletteCommand]:
         return [
             PaletteCommand("Rezepte-Ordner wählen…", "", self.choose_recipes_dir, "ordner rezepte pfad"),
+            PaletteCommand("Neues Rezept…", "Ctrl+N", self.recipe_tree.prompt_new_recipe, "neu anlegen cook"),
+            PaletteCommand("Neuer Unterordner…", "", self.recipe_tree.prompt_new_folder, "ordner anlegen"),
             PaletteCommand("Rezept öffnen…", "Ctrl+O", self.open_file_dialog, "datei open cook"),
             PaletteCommand("Rezept speichern", "Ctrl+S", self.save_current_file, "datei save"),
+            PaletteCommand(
+                "Foto importieren (Titelbild)…",
+                "",
+                lambda: self.recipe_preview.prompt_import_photo(as_step_image=False),
+                "foto bild cover kamera",
+            ),
+            PaletteCommand("Cooklang-Syntax prüfen", "", self.check_current_syntax, "syntax pruefen constitution"),
+            PaletteCommand("Rezepte-Baum aktualisieren", "", self.recipe_tree.refresh, "reload refresh"),
             PaletteCommand("Ansicht: Rezepte", "Ctrl+1", lambda: self.switch_view_mode("recipes"), "ansicht editor"),
             PaletteCommand("Ansicht: Wochenplan", "Ctrl+2", lambda: self.switch_view_mode("menu"), "ansicht menu"),
             PaletteCommand("Ansicht: Wagenkunde", "Ctrl+3", lambda: self.switch_view_mode("shopping"), "einkauf liste"),
@@ -424,6 +568,9 @@ class MainWindow(QMainWindow):
         palette.popup_centered_on(self)
 
     def closeEvent(self, event) -> None:
+        if not self._confirm_discard_if_dirty():
+            event.ignore()
+            return
         if hasattr(self, "plugin_manager"):
             self.plugin_manager.run_unload_hooks()
         super().closeEvent(event)
