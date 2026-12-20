@@ -1,25 +1,30 @@
 # Code-Referenz: Kernlogik (`core/`)
 
-> **Version:** `v0.1.0.0` | **Module:** 17 | [← Zurück zum Index](../CODE_REFERENZ.md)
+> **Version:** `v0.2.0` | **Module:** 22 | [← Zurück zum Index](../CODE_REFERENZ.md)
 
 UI-entkoppelte Kernmodule für Projekte, Dokumente, Export/Import, Tabellen, Typografie und Plugins.
 
 ## Inhaltsverzeichnis
 
-- [`core/cooklang_core/__init__.py`](#corecooklang-core-init-py) (139 Z.) — `cooklang-core` — Gemeinsamer, 100 % Qt-freier Python-Kern für Kochmaschine & SchreibmaschinePY-Plugin.
-- [`core/cooklang_core/frontmatter.py`](#corecooklang-corefrontmatterpy) (235 Z.) — Strenger YAML-Frontmatter-Reader/-Writer & Syntax-Validator gemäß CONSTITUTION.md §3.
+- [`core/cooklang_core/__init__.py`](#corecooklang-core-init-py) (259 Z.) — `cooklang-core` — Gemeinsamer, 100 % Qt-freier Python-Kern für Kochmaschine & SchreibmaschinePY-Plugin.
+- [`core/cooklang_core/batches.py`](#corecooklang-corebatchespy) (425 Z.) — Aktive Küchen-Ansätze (`batches.toml`) & Küchen-Radar-Ereignissammler (100 % Qt-frei, Spec 002).
+- [`core/cooklang_core/frontmatter.py`](#corecooklang-corefrontmatterpy) (416 Z.) — Strenger YAML-Frontmatter-Reader/-Writer & Syntax-Validator gemäß CONSTITUTION.md §3.
+- [`core/cooklang_core/ics_export.py`](#corecooklang-coreics-exportpy) (181 Z.) — Abhängigkeitsfreier RFC-5545-iCalendar-Export (`.ics`) für Termine & Ansätze (Spec 002).
+- [`core/cooklang_core/importer.py`](#corecooklang-coreimporterpy) (2184 Z.) — Qt-freier Regel-Konverter für Web- (JSON-LD), JSON- (Tandoor/Mealie) & Freitext-Rezepte (Spec 004).
 - [`core/cooklang_core/media.py`](#corecooklang-coremediapy) (124 Z.) — Bildzuordnung, EXIF-korrigierter Import & Umbenennung für `.cook`-Rezepte (100 % Qt-frei).
 - [`core/cooklang_core/menu.py`](#corecooklang-coremenupy) (151 Z.) — Parser, Writer und Rezept-Auflösung für `.menu`-Wochenpläne (SPEC §2 & §3.3).
-- [`core/cooklang_core/models.py`](#corecooklang-coremodelspy) (241 Z.) — Datenmodelle für `cooklang-core` (100 % Qt-frei, reine Python-Dataclasses).
+- [`core/cooklang_core/models.py`](#corecooklang-coremodelspy) (333 Z.) — Datenmodelle für `cooklang-core` (100 % Qt-frei, reine Python-Dataclasses).
 - [`core/cooklang_core/pantry.py`](#corecooklang-corepantrypy) (214 Z.) — Vorratskammer (`pantry.toml`): Parser, Writer, Ablauf-Check, Mindestbestand & Rezept-Abgleich.
-- [`core/cooklang_core/parser.py`](#corecooklang-coreparserpy) (459 Z.) — Cooklang-Parser & Portionsskalierung auf Basis von `cooklang-rs` (`cook2json`).
+- [`core/cooklang_core/parser.py`](#corecooklang-coreparserpy) (832 Z.) — Cooklang-Parser & Portionsskalierung auf Basis von `cooklang-rs` (`cook2json`).
+- [`core/cooklang_core/scheduler.py`](#corecooklang-coreschedulerpy) (536 Z.) — Qt-freier Vorwärts-/Rückwärts-Terminrechner für Kurz- & Langzeitrezepte (Spec 002).
 - [`core/cooklang_core/shopping.py`](#corecooklang-coreshoppingpy) (347 Z.) — Einkaufsliste („Wagenkunde“): Aggregation, `config/aisle.conf`, `.shopping-list` & `.shopping-checked`.
 - [`desktop/core/__init__.py`](#desktopcore-init-py) (0 Z.)
 - [`desktop/core/i18n.py`](#desktopcorei18npy) (93 Z.)
 - [`desktop/core/import_pipeline.py`](#desktopcoreimport-pipelinepy) (738 Z.) — Einheitliche JSON-Import-Pipeline (`core/import_pipeline.py`) für TaxoLang (.taxo) & Cooklang (.cook).
-- [`desktop/core/plugins.py`](#desktopcorepluginspy) (1015 Z.)
+- [`desktop/core/plugins.py`](#desktopcorepluginspy) (1033 Z.)
 - [`desktop/core/regex_store.py`](#desktopcoreregex-storepy) (292 Z.) — Gemeinsamer Regex-Verlauf & Favoriten-Speicher (D3b).
 - [`desktop/core/settings.py`](#desktopcoresettingspy) (520 Z.)
+- [`desktop/core/taxolang_engine.py`](#desktopcoretaxolang-enginepy) (731 Z.) — TaxoLang-Engine (`core/taxolang_engine.py`) für TaxoLang v0.2.0.
 - [`desktop/core/themes.py`](#desktopcorethemespy) (468 Z.)
 - [`desktop/core/typst_params.py`](#desktopcoretypst-paramspy) (377 Z.) — Deklarativer Typst-Rückkanal-Parser (// @param ...).
 - [`desktop/core/typst_runner.py`](#desktopcoretypst-runnerpy) (116 Z.)
@@ -29,6 +34,37 @@ UI-entkoppelte Kernmodule für Projekte, Dokumente, Export/Import, Tabellen, Typ
 ## `core/cooklang_core/__init__.py`
 
 `cooklang-core` — Gemeinsamer, 100 % Qt-freier Python-Kern für Kochmaschine & SchreibmaschinePY-Plugin.
+
+---
+
+## `core/cooklang_core/batches.py`
+
+Aktive Küchen-Ansätze (`batches.toml`) & Küchen-Radar-Ereignissammler (100 % Qt-frei, Spec 002).
+
+Speichert Ansätze strikt getrennt von `pantry.toml`, damit `pantry.toml` zu 100 % kompatibel
+zu CookCLI bleibt. Erst beim expliziten Abschluss-Schritt (`transfer_batch_to_pantry`) wird
+ein fertiger Ansatz als regulärer Artikel in `pantry.toml` übernommen.
+
+### Funktionen
+
+- **`parse_batches_toml(text: str) -> list[Batch]`** *(Z. 77)*
+  > Parst eine `batches.toml`-Datei in eine Liste von `Batch`-Objekten.
+- **`load_batches(path: Path | str) -> list[Batch]`** *(Z. 135)*
+  > Lädt `batches.toml` (gibt eine leere Liste zurück, wenn die Datei noch nicht existiert).
+- **`dump_batches_toml(batches: Sequence[Batch]) -> str`** *(Z. 143)*
+  > Serialisiert aktive/abgeschlossene Ansätze als menschenlesbares TOML.
+- **`save_batches(batches: Sequence[Batch], path: Path | str) -> Path`** *(Z. 184)*
+  > Speichert `batches.toml` als UTF-8.
+- **`create_batch_from_plan(plan: SchedulePlan, *, notes: str = '', batch_id: str = '', existing_ids: Sequence[str] = ()) -> Batch`** *(Z. 192)*
+  > Wandelt einen berechneten `SchedulePlan` in ein speicherbares `Batch`-Objekt um.
+- **`upsert_batch(batches_path: Path | str, batch: Batch) -> list[Batch]`** *(Z. 227)*
+  > Fügt einen Ansatz in `batches.toml` ein oder aktualisiert ihn anhand seiner `id`.
+- **`remove_batch(batches_path: Path | str, batch_id: str) -> list[Batch]`** *(Z. 243)*
+  > Entfernt einen Ansatz anhand seiner `id` aus `batches.toml`.
+- **`transfer_batch_to_pantry(batch: Batch, pantry_path: Path | str, *, location: str = 'pantry', quantity_text: str = '1', unit: str = 'Ansatz', expire: date | None = None, bought: date | None = None, batches_path: Path | str | None = None) -> PantryItem`** *(Z. 251)*
+  > Übernimmt einen fertigen Ansatz als regulären Vorrat in `pantry.toml` (CookCLI-kompatibel).
+- **`collect_kitchen_events(recipes_dir: Path | str, *, include_menu: bool = True, include_pantry: bool = True, include_batches: bool = True) -> list[CalendarEvent]`** *(Z. 296)*
+  > Sammelt alle Küchen-Radar-Termine aus `.menu`, `pantry.toml` (`expire`) und `batches.toml`.
 
 ---
 
@@ -46,24 +82,186 @@ Regeln:
 
 ### Funktionen
 
-- **`split_frontmatter(text: str) -> tuple[dict[str, Any], str]`** *(Z. 47)*
+- **`_mask_comments(text: str) -> str`** *(Z. 52)*
+  > Ersetzt Cooklang-Kommentare zeilen- und spaltentreu durch Leerzeichen.
+- **`_offset_to_line_col(text: str, offset: int) -> tuple[int, int]`** *(Z. 62)*
+  > Berechnet 1-basierte Zeile und Spalte für einen Zeichen-Offset.
+- **`split_frontmatter_detailed(text: str) -> tuple[dict[str, Any], str, int]`** *(Z. 71)*
+  > Trennt YAML-Frontmatter vom Body und liefert zusätzlich den Zeilen-Offset des Bodys.
+- **`frontmatter_line_offset(text: str) -> int`** *(Z. 93)*
+  > Liefert die Anzahl der Zeilen, die das YAML-Frontmatter vor dem Body einnimmt.
+- **`split_frontmatter(text: str) -> tuple[dict[str, Any], str]`** *(Z. 102)*
   > Trennt optionales YAML-Frontmatter sauber vom Cooklang-Body.
-- **`parse_tags(raw: Any) -> list[str]`** *(Z. 68)*
+- **`parse_tags(raw: Any) -> list[str]`** *(Z. 108)*
   > Normalisiert `tags` (einzeilig kommasepariert oder Liste) in eine bereinigte Liste.
-- **`format_tags(tags: Iterable[str] | str | None) -> str`** *(Z. 92)*
+- **`format_tags(tags: Iterable[str] | str | None) -> str`** *(Z. 132)*
   > Formatiert Tags streng als einzeilige, kommaseparierte Zeichenkette.
-- **`extract_nutrition(metadata: Mapping[str, Any]) -> Nutrition`** *(Z. 97)*
+- **`extract_nutrition(metadata: Mapping[str, Any]) -> Nutrition`** *(Z. 137)*
   > Liest die flachen Nährwert-Schlüssel aus dem Frontmatter.
-- **`_format_scalar(value: Any) -> str`** *(Z. 113)*
-  > Formatiert einen skalaren YAML-Wert einzeilig und sicher für Obsidian/CookCLI.
-- **`dump_frontmatter(metadata: Mapping[str, Any]) -> str`** *(Z. 157)*
+- **`_format_scalar(value: Any) -> str`** *(Z. 153)*
+  > Formatiert einen skalaren oder komplexen YAML-Wert sicher und verlustfrei.
+- **`dump_frontmatter(metadata: Mapping[str, Any]) -> str`** *(Z. 206)*
   > Serialisiert Metadaten streng konform zu CONSTITUTION.md §3 als YAML-Frontmatter.
-- **`render_cook_document(metadata: Mapping[str, Any], body: str) -> str`** *(Z. 190)*
+- **`render_cook_document(metadata: Mapping[str, Any], body: str) -> str`** *(Z. 242)*
   > Fügt regelkonformes Frontmatter und Rezept-Body sauber zu einer `.cook`-Datei zusammen.
-- **`validate_cook_syntax(text: str) -> list[str]`** *(Z. 199)*
+- **`lint_cook_syntax(text: str) -> list[ParseDiagnostic]`** *(Z. 251)*
+  > Prüft einen `.cook`-Quelltext zeilengenau auf Verstöße gegen CONSTITUTION.md §3.
+  >
+  > Liefert strukturierte `ParseDiagnostic`-Objekte (leer = vollständig konform).
+- **`validate_cook_syntax(text: str) -> list[str]`** *(Z. 411)*
   > Prüft einen `.cook`-Quelltext auf Verstöße gegen CONSTITUTION.md §3.
   >
   > Liefert eine Liste deutschsprachiger Warnungen (leer = vollständig konform).
+
+---
+
+## `core/cooklang_core/ics_export.py`
+
+Abhängigkeitsfreier RFC-5545-iCalendar-Export (`.ics`) für Termine & Ansätze (Spec 002).
+
+### Funktionen
+
+- **`escape_ics_text(text: str) -> str`** *(Z. 15)*
+  > Escaped Textwerte gemäß RFC 5545 §3.3.11 (`\`, `;`, `,`, Zeilenumbrüche).
+- **`fold_ics_line(line: str, *, max_octets: int = 75) -> str`** *(Z. 25)*
+  > Faltet eine iCalendar-Zeile exakt auf max. 75 UTF-8-Oktette (RFC 5545 §3.1).
+- **`_format_trigger_duration(minutes_before: int) -> str`** *(Z. 47)*
+  > Formatiert eine Vorlauf-Erinnerung als negative RFC-5545-Dauer (`-P1D`, `-PT12H`, `-PT15M`).
+- **`render_milestones_ics(title: str, milestones: Sequence[Milestone], *, recipe_ref: str = '', dtstamp: datetime | None = None) -> str`** *(Z. 82)*
+  > Erzeugt eine vollständige, RFC-5545-konforme `.ics`-Datei mit CRLF & 75-Oktett-Folding.
+- **`render_plan_ics(plan: SchedulePlan, *, dtstamp: datetime | None = None) -> str`** *(Z. 150)*
+  > Rendert einen `SchedulePlan` als RFC-5545-konformen `.ics`-Text.
+- **`render_batch_ics(batch: Batch, *, dtstamp: datetime | None = None) -> str`** *(Z. 160)*
+  > Rendert einen aktiven `Batch` als RFC-5545-konformen `.ics`-Text.
+- **`export_plan_ics(plan: SchedulePlan, output_path: Path | str, *, dtstamp: datetime | None = None) -> Path`** *(Z. 170)*
+  > Schreibt einen `SchedulePlan` als UTF-8-`.ics`-Datei (mit CRLF) auf die Platte.
+
+---
+
+## `core/cooklang_core/importer.py`
+
+Qt-freier Regel-Konverter für Web- (JSON-LD), JSON- (Tandoor/Mealie) & Freitext-Rezepte (Spec 004).
+
+Erzeugt strikt regelkonformes Cooklang gemäß CONSTITUTION.md §3:
+- YAML-Frontmatter mit `title`, `author`, `source`, `servings`, `yield`, `prep time`, `cook time`,
+  `rest time`, `course`, flachen Nährwerten (`calories`, `protein`, `carbohydrate`, `fat`) und
+  einzeiligen Komma-`tags`.
+- Sektionen ausschließlich mit `== Abschnitt ==`.
+- Dezimalzahlen mit Punkt (`1.5`), feste Mengen mit `=` (`@Öl{=1%EL}`), Leitungswasser ohne `@`,
+  Timer-Einheiten nach `%` nur `s`, `min`, `h`, keine `cooklang-rs`-Sonderzeichen (`@-`, `@+`, `@&`, `|`).
+- Einmal-Annotation: Jede Zutat aus der Zutatenliste wird maximal beim ersten Treffer mit Menge
+  annotiert; nicht zugeordnete Zutaten landen sauber in `== Vorbereitung ==`.
+- Null Qt-Abhängigkeiten und null harte ML-Abhängigkeiten (optionaler `EntitySpan`-Boost für GLiNER).
+
+### Klassen
+
+#### `class ParsedIngredientLine` *(dataclass)* *(Z. 34)*
+
+Strukturierte Darstellung einer geparsten Zutatenzeile.
+
+- **Felder:** `raw: str`, `name: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`, `note: str`, `fixed: bool`, `is_tap_water: bool`
+
+#### `class ImportSection` *(dataclass)* *(Z. 48)*
+
+Ein Rezept-Abschnitt vor dem Rendern in Cooklang.
+
+- **Felder:** `name: str`, `steps: list[str]`
+
+#### `class ImportedRecipeData` *(dataclass)* *(Z. 56)*
+
+Format-unabhängiges Zwischenmodell für importierte Rezepte.
+
+- **Felder:** `title: str`, `author: str`, `source: str`, `servings: float | None`, `yield_text: str`, `prep_time: str`, `cook_time: str`, `rest_time: str`, `course: str`, `nutrition: dict[str, str]`, `tags: list[str]`, `ingredients: list[ParsedIngredientLine]`, `sections: list[ImportSection]`, `image_url: str`, `notes: list[str]`, `format_detected: str`
+
+#### `class EntitySpan` *(dataclass)* *(Z. 78)*
+
+Generische NER-Spanne (z. B. aus optionalem GLiNER-Turbo ohne ML-Abhängigkeit in core/).
+
+- **Felder:** `start: int`, `end: int`, `text: str`, `label: str`, `score: float`
+
+#### `class ImportResult` *(dataclass)* *(Z. 89)*
+
+Ergebnis eines Import-Laufs inkl. fertigem Cooklang-Quelltext & Diagnose-Hinweisen.
+
+- **Felder:** `cook_text: str`, `data: ImportedRecipeData`, `matched_ingredients: list[str]`, `unmatched_ingredients: list[str]`, `warnings: list[str]`, `used_entities: bool`
+
+#### `class _JsonLdScriptParser(HTMLParser)` *(Z. 931)*
+
+Sammelt alle `<script type="application/ld+json">`-Blöcke aus HTML.
+
+- **`__init__(self) -> None`**
+- **`handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None`**
+- **`handle_data(self, data: str) -> None`**
+- **`handle_endtag(self, tag: str) -> None`**
+
+#### `class _VisibleTextParser(HTMLParser)` *(Z. 962)*
+
+Extrahiert sichtbaren Text aus HTML (Fallback ohne JSON-LD).
+
+- **`__init__(self) -> None`**
+- **`handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None`**
+- **`handle_endtag(self, tag: str) -> None`**
+- **`handle_data(self, data: str) -> None`**
+
+### Funktionen
+
+- **`_clean_text(text: str) -> str`** *(Z. 524)*
+  > Entfernt HTML-Reste, Markdown-Formatierungen & isolierte Tilden sauber.
+- **`_sanitize_cooklang_name(name: str) -> str`** *(Z. 548)*
+  > Entfernt Zeichen, die in Cooklang-`@Name{}`/`#Name{}` verboten oder fehleranfällig sind.
+- **`_parse_numeric_token(raw: str) -> tuple[float | None, str]`** *(Z. 567)*
+  > Parst Brüche, Unicode-Brüche, gemischte Zahlen, Bereiche & Dezimalkommas.
+- **`normalize_import_unit(raw_unit: str) -> str`** *(Z. 612)*
+  > Normalisiert deutsche & englische Kücheneinheiten für importierte Rezepte.
+- **`parse_iso8601_duration(raw: str | float | None) -> str`** *(Z. 623)*
+  > Wandelt ISO-8601-Dauern (`PT1H30M`, `PT20M`, `P1D`) oder Lesetexte in saubere Strings um.
+- **`normalize_nutrition_dict(raw: Mapping[str, Any] | None) -> dict[str, str]`** *(Z. 699)*
+  > Extrahiert flache Nährwerte (`calories`, `protein`, `carbohydrate`, `fat`) aus Schema.org/JSON.
+- **`is_tap_water_name(name: str) -> bool`** *(Z. 721)*
+  > True für reines Leitungswasser (ohne `@`), False für Spezialwasser (Rosen-/Kokos-/Mineralwasser).
+- **`_is_fixed_ingredient(name: str, unit: str, note: str, raw: str, qty: float | None) -> bool`** *(Z. 731)*
+  > Heuristik für nicht-skalierbare Mengen (`=`): Bratfett, Abschmeck-Salz, Prisen etc.
+- **`parse_ingredient_line(line: str) -> ParsedIngredientLine`** *(Z. 753)*
+  > Parst eine deutsche oder englische Zutatenzeile in ein sauberes `ParsedIngredientLine`.
+- **`format_cooklang_ingredient(item: ParsedIngredientLine) -> str`** *(Z. 866)*
+  > Formatiert eine Zutat streng konform zu CONSTITUTION.md §3 (Leitungswasser ohne `@`).
+- **`_parse_servings_value(raw: Any) -> tuple[float | None, str]`** *(Z. 896)*
+  > Liest reine Portionszahl und optionale `yield`-Angabe aus `recipeYield`.
+- **`extract_jsonld_from_html(html_text: str) -> list[dict[str, Any]]`** *(Z. 1032)*
+  > Extrahiert alle Schema.org-`Recipe`-Objekte (inkl. `@graph`) aus einem HTML-Dokument.
+- **`_extract_schema_instructions(raw: Any) -> list[ImportSection]`** *(Z. 1100)*
+  > Parst `recipeInstructions` (Strings, `HowToStep`, `HowToSection`, Mealie-Dicts).
+- **`_extract_tandoor_recipe(payload: Mapping[str, Any], *, source_url: str = '') -> ImportedRecipeData`** *(Z. 1186)*
+  > Liest Tandoor-JSON-Rezeptexporte (`steps[].ingredients[]`, `working_time`, `waiting_time`).
+- **`extract_recipe_from_json(payload: Any, *, source_url: str = '') -> ImportedRecipeData`** *(Z. 1251)*
+  > Extrahiert ein `ImportedRecipeData` aus Schema.org, Tandoor- oder Mealie-JSON.
+- **`_ingredient_match_variants(name: str) -> list[str]`** *(Z. 1363)*
+  > Erzeugt deutsche Beugungs-/Plural-Varianten für ein Zutaten-Matching.
+- **`_occupied_mask(text: str) -> list[bool]`** *(Z. 1416)*
+  > Markiert Positionen, die bereits innerhalb von Cooklang-Tokens liegen.
+- **`_apply_replacements(text: str, replacements: list[tuple[int, int, str]]) -> str`** *(Z. 1436)*
+  > Wendet nicht-überlappende Ersetzungen von hinten nach vorne an.
+- **`_annotate_step_text(step_text: str, ingredients: Sequence[ParsedIngredientLine], matched_indices: set[int], seen_cookware: set[str], *, entities: Sequence[EntitySpan] | None = None) -> str`** *(Z. 1561)*
+  > Annotiert einen Zubereitungsschritt mit Einmal-Zutaten, Utensilien & Timern.
+- **`render_imported_recipe(data: ImportedRecipeData, *, entities_by_step: dict[int, list[EntitySpan]] | None = None) -> ImportResult`** *(Z. 1662)*
+  > Rendert ein `ImportedRecipeData` in eine regelkonforme `.cook`-Datei (inkl. Einmal-Annotation).
+- **`_annotate_inline_plaintext_line(line: str, *, seen_cookware: set[str], entities: Sequence[EntitySpan] | None = None) -> str`** *(Z. 1762)*
+  > Heuristik für reinen Fließtext ohne getrennte Zutatenliste (inkl. optionaler NER-Spannen).
+- **`_group_entities_by_line(text: str, entities: Sequence[EntitySpan] | None) -> dict[int, list[EntitySpan]]`** *(Z. 1824)*
+  > Ordnet globale `EntitySpan`s (auf `text`) einzelnen Zeilen zu.
+- **`import_from_plaintext(text: str, *, source_url: str = '', entities: Sequence[EntitySpan] | None = None) -> ImportResult`** *(Z. 1852)*
+  > Konvertiert unstrukturierten Rezept-Freitext (E-Mail, Notiz, kopierte Webseite) nach Cooklang.
+- **`import_from_json_text(json_text: str, *, source_url: str = '', entities_by_step: dict[int, list[EntitySpan]] | None = None) -> ImportResult`** *(Z. 2019)*
+  > Importiert einen lokalen JSON-Export (Schema.org, Tandoor oder Mealie).
+- **`import_from_html(html_text: str, *, source_url: str = '', entities_by_step: dict[int, list[EntitySpan]] | None = None, entities: Sequence[EntitySpan] | None = None) -> ImportResult`** *(Z. 2031)*
+  > Importiert HTML über JSON-LD (`Recipe`, inkl. `@graph`); fällt sonst auf Freitext zurück.
+- **`import_auto(raw_text: str, *, source_url: str = '', filename: str = '', entities: Sequence[EntitySpan] | None = None) -> ImportResult`** *(Z. 2060)*
+  > Erkennt JSON, HTML (mit JSON-LD-Fallback) oder Freitext automatisch.
+- **`suggest_cookware_and_timers(cook_source: str, *, entities: Sequence[EntitySpan] | None = None) -> tuple[str, list[str]]`** *(Z. 2091)*
+  > Ergänzt in bestehendem Cooklang-Quelltext fehlende `#Utensilien{}` und `~{...%s|min|h}`.
+  >
+  > Frontmatter, Kommentare (`--`, `[- ... -]`), Sektionen (`== ... ==`), Hinweise (`> ...`)
+  > sowie bereits annotierte Tokens bleiben unangetastet.
 
 ---
 
@@ -120,7 +318,13 @@ Datenmodelle für `cooklang-core` (100 % Qt-frei, reine Python-Dataclasses).
 
 ### Klassen
 
-#### `class Nutrition` *(dataclass)* *(Z. 12)*
+#### `class ParseDiagnostic` *(dataclass)* *(Z. 12)*
+
+Strukturierte Diagnose aus `cooklang-rs` (`cook2json`), Vorverarbeitung oder Hausregel-Linter.
+
+- **Felder:** `severity: str`, `line: int`, `col: int`, `message: str`, `snippet: str`, `source: str`, `section: str`, `field_name: str`, `fixable: bool`
+
+#### `class Nutrition` *(dataclass)* *(Z. 27)*
 
 Flache Nährwerte pro Portion gemäß Hausstandard (CONSTITUTION §3).
 
@@ -128,31 +332,31 @@ Flache Nährwerte pro Portion gemäß Hausstandard (CONSTITUTION §3).
 - **`is_empty(self) -> bool`**
 - **`to_dict(self) -> dict[str, str]`**
 
-#### `class Ingredient` *(dataclass)* *(Z. 37)*
+#### `class Ingredient` *(dataclass)* *(Z. 52)*
 
 Eine geparste (und ggf. skalierte) Zutat aus einem Cooklang-Rezept.
 
 - **Felder:** `name: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`, `note: str`, `fixed: bool`
 
-#### `class Cookware` *(dataclass)* *(Z. 49)*
+#### `class Cookware` *(dataclass)* *(Z. 64)*
 
 Ein geparstes Küchenutensil (`#Topf{}`).
 
 - **Felder:** `name: str`, `quantity: float | None`, `quantity_text: str`, `note: str`
 
-#### `class Timer` *(dataclass)* *(Z. 59)*
+#### `class Timer` *(dataclass)* *(Z. 74)*
 
 Ein geparster Küchentimer (`~Köcheln{20%min}`).
 
 - **Felder:** `name: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`
 
-#### `class StepToken` *(dataclass)* *(Z. 69)*
+#### `class StepToken` *(dataclass)* *(Z. 84)*
 
 Einzelnes Token innerhalb eines Zubereitungsschritts oder Hinweises.
 
 - **Felder:** `type: str`, `value: str`, `name: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`, `note: str`, `fixed: bool`
 
-#### `class Step` *(dataclass)* *(Z. 83)*
+#### `class Step` *(dataclass)* *(Z. 98)*
 
 Ein Zubereitungsschritt oder ein `>`-Hinweisblock.
 
@@ -160,68 +364,98 @@ Ein Zubereitungsschritt oder ein `>`-Hinweisblock.
 - **`plain_text(self) -> str`**
   > Rendert den Schritt als kompakten Klartext.
 
-#### `class Section` *(dataclass)* *(Z. 110)*
+#### `class Section` *(dataclass)* *(Z. 125)*
 
 Eine Cooklang-Sektion (`== Vorbereitung ==`).
 
 - **Felder:** `name: str`, `steps: list[Step]`
 
-#### `class Recipe` *(dataclass)* *(Z. 118)*
+#### `class Recipe` *(dataclass)* *(Z. 133)*
 
 Vollständiges, UI-unabhängiges Rezeptmodell aus `cooklang-rs`.
 
-- **Felder:** `title: str`, `path: Path | None`, `author: str`, `servings: float | None`, `base_servings: float | None`, `yield_text: str`, `prep_time: str`, `cook_time: str`, `course: str`, `tags: list[str]`, `nutrition: Nutrition`, `metadata: dict[str, Any]`, `ingredients: list[Ingredient]`, `cookware: list[Cookware]`, `timers: list[Timer]`, `sections: list[Section]`, `notes: list[str]`, `scale_factor: float`
+- **Felder:** `title: str`, `path: Path | None`, `author: str`, `source: str`, `servings: float | None`, `base_servings: float | None`, `yield_text: str`, `prep_time: str`, `cook_time: str`, `rest_time: str`, `course: str`, `tags: list[str]`, `nutrition: Nutrition`, `metadata: dict[str, Any]`, `ingredients: list[Ingredient]`, `cookware: list[Cookware]`, `timers: list[Timer]`, `sections: list[Section]`, `notes: list[str]`, `diagnostics: list[ParseDiagnostic]`, `long_term_hints: list[str]`, `scale_factor: float`
 
-#### `class RecipeMedia` *(dataclass)* *(Z. 142)*
+#### `class RecipeMedia` *(dataclass)* *(Z. 161)*
 
 Zugeordnete Bilddateien einer `.cook`-Datei (`Rezeptname.jpg`, `Rezeptname.1.jpg`, …).
 
 - **Felder:** `cover: Path | None`, `step_images: dict[int, Path]`
 - **`all_paths(self) -> list[Path]`**
 
-#### `class MenuEntry` *(dataclass)* *(Z. 158)*
+#### `class MenuEntry` *(dataclass)* *(Z. 177)*
 
 Ein geplantes Rezept innerhalb eines Wochenplan-Tages.
 
 - **Felder:** `recipe_ref: str`, `servings: float | None`, `resolved_path: Path | None`
 
-#### `class MenuDay` *(dataclass)* *(Z. 167)*
+#### `class MenuDay` *(dataclass)* *(Z. 186)*
 
 Eine Tages-Sektion in einer `.menu`-Datei (z. B. `== Montag (2026-12-07) ==`).
 
 - **Felder:** `heading: str`, `date_iso: str`, `entries: list[MenuEntry]`
 
-#### `class MenuPlan` *(dataclass)* *(Z. 176)*
+#### `class MenuPlan` *(dataclass)* *(Z. 195)*
 
 Geparste `.menu`-Wochenplandatei.
 
 - **Felder:** `days: list[MenuDay]`, `path: Path | None`
 
-#### `class ShoppingItem` *(dataclass)* *(Z. 184)*
+#### `class ShoppingItem` *(dataclass)* *(Z. 203)*
 
 Aggregierter Eintrag auf der Einkaufsliste („Wagenkunde“).
 
 - **Felder:** `name: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`, `aisle: str`, `checked: bool`, `in_pantry: bool`, `sources: list[str]`
 
-#### `class PantryItem` *(dataclass)* *(Z. 198)*
+#### `class PantryItem` *(dataclass)* *(Z. 217)*
 
 Ein Eintrag in `pantry.toml` unter einem Lagerort (`fridge`, `freezer`, `pantry`, `spices`, …).
 
 - **Felder:** `name: str`, `location: str`, `quantity: float | None`, `quantity_text: str`, `unit: str`, `bought: date | None`, `expire: date | None`, `low: float | None`, `low_unit: str`, `low_text: str`, `raw_extra: dict[str, Any]`
 
-#### `class Pantry` *(dataclass)* *(Z. 215)*
+#### `class Pantry` *(dataclass)* *(Z. 234)*
 
 Vollständiger Bestand einer `pantry.toml`-Datei.
 
 - **Felder:** `locations: dict[str, list[PantryItem]]`, `path: Path | None`
 - **`all_items(self) -> list[PantryItem]`**
 
-#### `class PantryMatchResult` *(dataclass)* *(Z. 229)*
+#### `class PantryMatchResult` *(dataclass)* *(Z. 248)*
 
 Ergebnis des Abgleichs eines Rezepts gegen die Vorratskammer.
 
 - **Felder:** `recipe_title: str`, `available: list[Ingredient]`, `missing: list[Ingredient]`
 - **`coverage_ratio(self) -> float`**
+
+#### `class SchedulePhase` *(dataclass)* *(Z. 264)*
+
+Eine editierbare Zeit-Etappe eines Rezepts für den Vorwärts-/Rückwärts-Terminrechner.
+
+- **Felder:** `title: str`, `amount: float`, `unit: str`, `notes: str`, `source: str`
+
+#### `class Milestone` *(dataclass)* *(Z. 275)*
+
+Ein konkret berechneter Termin-Meilenstein (für Kalender, `batches.toml` & `.ics`).
+
+- **Felder:** `title: str`, `at: datetime`, `all_day: bool`, `kind: str`, `notes: str`, `done: bool`, `reminder_minutes_before: int | None`
+
+#### `class SchedulePlan` *(dataclass)* *(Z. 288)*
+
+Vollständiges Ergebnis einer Vorwärts- oder Rückwärts-Terminberechnung.
+
+- **Felder:** `recipe_title: str`, `recipe_ref: str`, `mode: str`, `all_day: bool`, `phases: list[SchedulePhase]`, `start_at: datetime | None`, `finish_at: datetime | None`, `milestones: list[Milestone]`, `shopping_lead_days: int`, `starts_in_past: bool`, `past_warning: str`, `alternative_finish_at: datetime | None`
+
+#### `class Batch` *(dataclass)* *(Z. 306)*
+
+Ein aktiver oder abgeschlossener Küchen-Ansatz in `Rezepte/batches.toml`.
+
+- **Felder:** `id: str`, `recipe: str`, `title: str`, `started: date | None`, `target_date: date | None`, `all_day: bool`, `milestones: list[Milestone]`, `notes: str`, `status: str`
+
+#### `class CalendarEvent` *(dataclass)* *(Z. 321)*
+
+Vereinheitlichter Termin im Küchen-Radar aus `.menu`, `pantry.toml` oder `batches.toml`.
+
+- **Felder:** `event_date: date`, `source: str`, `title: str`, `subtitle: str`, `at: datetime | None`, `all_day: bool`, `kind: str`, `ref_path: Path | None`, `batch_id: str`, `done: bool`
 
 ---
 
@@ -260,27 +494,69 @@ Null Qt-Abhängigkeiten — gemeinsam nutzbar in Desktop, SchreibmaschinePY-Plug
 
 ### Klassen
 
-#### `class CooklangParseError(RuntimeError)` *(Z. 94)*
+#### `class CooklangParseError(RuntimeError)` *(Z. 166)*
 
 Wird geworfen, wenn `cook2json` fehlt oder eine `.cook`-Datei nicht geparst werden kann.
 
+- **`__init__(self, message: str, *, diagnostics: list[ParseDiagnostic] | None = None) -> None`**
 
 ### Funktionen
 
-- **`normalize_unit(unit: str | None) -> str`** *(Z. 98)*
+- **`format_timer_german(quantity: float | None, unit: str, *, quantity_text: str = '') -> str`** *(Z. 174)*
+  > Formatiert Timer-Einheiten (`s`/`min`/`h`) auf Deutsch (inkl. `2 Tage (48 h)` ab 48 h).
+- **`_format_cook_number(value: float) -> str`** *(Z. 199)*
+  > Formatiert eine Zahl mit Punkt für standardkonforme Cooklang-Syntax.
+- **`preprocess_cook_source(source: str) -> tuple[str, list[ParseDiagnostic], list[str]]`** *(Z. 206)*
+  > Normalisiert Timer-Varianten & Dezimalkommas im Speicher vor `cook2json`.
+  >
+  > Liefert `(bereinigter_quelltext, warnungen, langzeit_hinweise)`.
+- **`cleanup_cook_source(source: str) -> tuple[str, int]`** *(Z. 375)*
+  > Bereinigt automatisch korrigierbare Syntax-Abweichungen (1-Klick „In Datei bereinigen“).
+  >
+  > Liefert `(bereinigter_text, anzahl_korrekturen)`.
+- **`normalize_unit(unit: str | None) -> str`** *(Z. 396)*
   > Vereinheitlicht gängige Koch-Einheiten (z. B. `tbsp` → `EL`, `gramm` → `g`).
-- **`parse_quantity(value: Any) -> float | None`** *(Z. 106)*
+- **`parse_quantity(value: Any) -> float | None`** *(Z. 404)*
   > Parst Zahlen, Dezimal-Strings (`1.5`/`1,5`) und Brüche (`1/2`, `1 1/2`) zu float.
-- **`format_quantity(value: float | None, *, decimal_comma: bool = True) -> str`** *(Z. 128)*
+- **`format_quantity(value: float | None, *, decimal_comma: bool = True) -> str`** *(Z. 426)*
   > Formatiert Mengen sauber ohne Floating-Point-Artefakte.
-- **`resolve_cook2json_binary(explicit_path: Path | str | None = None) -> Path | None`** *(Z. 138)*
+- **`resolve_cook2json_binary(explicit_path: Path | str | None = None) -> Path | None`** *(Z. 436)*
   > Sucht das `cook2json`-Binary (Umgebung, Nuitka/Frozen, Benutzerordner, Dev-Assets, Cargo, PATH).
-- **`parse_recipe_text(source: str, *, path: Path | None = None, target_servings: float | None = None, scale_factor: float | None = None, normalize_units: bool = True, binary_path: Path | str | None = None) -> Recipe`** *(Z. 296)*
+- **`_merge_diagnostics(parser_diags: list[ParseDiagnostic], norm_diags: list[ParseDiagnostic], lint_diags: list[ParseDiagnostic]) -> list[ParseDiagnostic]`** *(Z. 627)*
+  > Führt Parser-, Normalizer- und Linter-Diagnosen dublettenfrei zusammen.
+- **`parse_recipe_text(source: str, *, path: Path | None = None, target_servings: float | None = None, scale_factor: float | None = None, normalize_units: bool = True, binary_path: Path | str | None = None) -> Recipe`** *(Z. 646)*
   > Parst einen `.cook`-Quelltext über `cooklang-rs` (`cook2json`) in ein `Recipe`-Modell.
-- **`parse_recipe_file(path: Path | str, *, target_servings: float | None = None, scale_factor: float | None = None, normalize_units: bool = True, binary_path: Path | str | None = None) -> Recipe`** *(Z. 398)*
+- **`parse_recipe_file(path: Path | str, *, target_servings: float | None = None, scale_factor: float | None = None, normalize_units: bool = True, binary_path: Path | str | None = None) -> Recipe`** *(Z. 771)*
   > Liest und parst eine `.cook`-Datei von der Festplatte.
-- **`scale_recipe(recipe: Recipe, *, target_servings: float | None = None, scale_factor: float | None = None) -> Recipe`** *(Z. 421)*
+- **`scale_recipe(recipe: Recipe, *, target_servings: float | None = None, scale_factor: float | None = None) -> Recipe`** *(Z. 794)*
   > Skaliert ein `Recipe` auf Wunschportionen oder Faktor — feste Mengen (`=`) bleiben unverändert!
+
+---
+
+## `core/cooklang_core/scheduler.py`
+
+Qt-freier Vorwärts-/Rückwärts-Terminrechner für Kurz- & Langzeitrezepte (Spec 002).
+
+### Funktionen
+
+- **`normalize_schedule_unit(raw_unit: str) -> str`** *(Z. 109)*
+  > Normalisiert deutsche/englische Zeiteinheiten auf `s|min|h|d|w|mo|y`.
+- **`format_phase_duration_german(amount: float, unit: str) -> str`** *(Z. 115)*
+  > Formatiert eine Etappendauer benutzerfreundlich auf Deutsch (z. B. `8 Wochen`, `45 Minuten`).
+- **`parse_duration_text(text: str) -> tuple[float, str] | None`** *(Z. 149)*
+  > Parst eine Zeitangabe wie `8 Wochen`, `1 Std. 30 Min.`, `45 min`, `6-8 Wochen` oder `über Nacht`.
+- **`_add_calendar_months(dt: datetime, months: int) -> datetime`** *(Z. 194)*
+  > Verschiebt ein `datetime` um ganzzahlige Kalendermonate (mit Monatsende-Klemmung).
+- **`shift_datetime(dt: datetime, amount: float, unit: str, *, direction: int = 1) -> datetime`** *(Z. 203)*
+  > Verschiebt `dt` exakt vorwärts (`direction=+1`) oder rückwärts (`direction=-1`).
+- **`is_long_term_schedule(phases: Sequence[SchedulePhase]) -> bool`** *(Z. 236)*
+  > Prüft, ob ein Ablauf ganztägig (Mehrtages-/Langzeitprojekt) geplant werden sollte.
+- **`extract_metadata_phases(recipe: Recipe) -> list[SchedulePhase]`** *(Z. 247)*
+  > Basis-Fallback: Erzeugt Etappen aus `prep time`, `cook time` und `rest time`.
+- **`extract_recipe_phases(recipe: Recipe) -> list[SchedulePhase]`** *(Z. 276)*
+  > Extrahiert Zeit-Etappen aus Rezept-Sektionen (Timer + Langzeit-Text) mit Metadaten-Fallback.
+- **`build_schedule_plan(recipe_or_title: Recipe | str, *, phases: Sequence[SchedulePhase] | None = None, mode: str = 'forward', anchor: datetime | date | None = None, shopping_lead_days: int = 3, all_day: bool | None = None, now: datetime | None = None, recipe_ref: str = '', reminder_minutes_before: int | None = None) -> SchedulePlan`** *(Z. 371)*
+  > Berechnet einen Vorwärts- oder Rückwärts-Terminplan inkl. Meilensteinen & Warnungen.
 
 ---
 
@@ -425,22 +701,22 @@ Schneller Synonym-/Alias-Index aus TaxoLang-Warenkunde-JSON-Daten.
 
 ### Klassen
 
-#### `class _BackgroundWorker(QThread)` *(Z. 63)*
+#### `class _BackgroundWorker(QThread)` *(Z. 70)*
 
 Zentraler Hintergrund-Thread für Plugin-Aufgaben (Netzwerk, CLI-Tools, KI).
 
 - **`__init__(self, fn: Callable[[], Any], parent = None) -> None`**
 - **`run(self) -> None`**
 
-#### `class PluginCommand` *(dataclass)* *(Z. 82)*
+#### `class PluginCommand` *(dataclass)* *(Z. 89)*
 
 - **Felder:** `plugin_id: str`, `title: str`, `callback: Callable[[], Any]`, `shortcut: str`, `keywords: str`, `menu_label: str | None`, `category: str`
 
-#### `class PluginInfo` *(dataclass)* *(Z. 93)*
+#### `class PluginInfo` *(dataclass)* *(Z. 100)*
 
 - **Felder:** `plugin_id: str`, `name: str`, `version: str`, `description: str`, `category: str`, `admin_only: bool`, `modes: list[str]`, `path: Path | None`, `error: str | None`, `enabled: bool`, `hidden_reason: str`
 
-#### `class AppContext` *(Z. 107)*
+#### `class AppContext` *(Z. 114)*
 
 Offizielle Schnittstelle (API v2.1), die jedes Plugin in register(ctx) erhält.
 
@@ -533,7 +809,7 @@ Offizielle Schnittstelle (API v2.1), die jedes Plugin in register(ctx) erhält.
 - **`save_project_config(self, data: dict[str, Any]) -> bool`**
   > Speichert projektbezogene Plugin-Daten unter plugins.<plugin_id> in projekt.yaml.
 
-#### `class PluginManager` *(Z. 568)*
+#### `class PluginManager` *(Z. 575)*
 
 Lädt .py- und .pyc-Plugins (API v2.1), verwaltet Kategorien, Pinning, Hooks & Rechte.
 
@@ -573,7 +849,7 @@ Lädt .py- und .pyc-Plugins (API v2.1), verwaltet Kategorien, Pinning, Hooks & R
 ### Funktionen
 
 - **`get_plugin_dirs() -> list[Path]`** *(Z. 48)*
-  > Liefert alle Plugin-Suchordner (Programmordner + Benutzerordner inkl. Portable-Modus).
+  > Liefert alle Plugin-Suchordner (Monorepo-`plugins/`, App-`plugins/` & Benutzerordner).
 
 ---
 
@@ -693,6 +969,62 @@ Globale Programmeinstellungen (gespeichert in settings.json).
   > Listet alle vorhandenen Hunspell-Wörterbücher (.dic + .aff) aus Benutzer- und App-Ordner auf.
 - **`_norm_path_key(path_str: str) -> str`** *(Z. 326)*
   > Normalisiert einen Pfad für dublettenfreie Vergleiche (unter Windows case-insensitive).
+
+---
+
+## `desktop/core/taxolang_engine.py`
+
+TaxoLang-Engine (`core/taxolang_engine.py`) für TaxoLang v0.2.0.
+
+Kapselt das optionale native Rust/PyO3-Modul `taxolang` (bevorzugt, kein
+Subprozess-Overhead) mit vollständigem, transparentem Fallback auf das
+MIT-CLI-Binary `taxolang.exe` / `taxo.exe` (Verfassung Artikel 3).
+
+Alle Funktionen liefern unabhängig vom Backend identische Python-Datenstrukturen
+(`dict`, `list`, `str`) und werfen bei Problemen `TaxoLangError`.
+
+### Klassen
+
+#### `class TaxoLangError(RuntimeError)` *(Z. 61)*
+
+Fehler bei TaxoLang-Parsing, Stammbaum-Erzeugung, Profil-Auflösung oder Check.
+
+
+#### `class TaxoBackendInfo` *(dataclass)* *(Z. 66)*
+
+- **Felder:** `mode: str`, `version: str`, `detail: str`, `binary_path: Path | None`, `is_v02_capable: bool`
+
+### Funktionen
+
+- **`is_native_available() -> bool`** *(Z. 74)*
+  > Gibt `True` zurück, wenn das native PyO3-Modul `taxolang` geladen ist.
+- **`resolve_taxolang_binary() -> Path | None`** *(Z. 91)*
+  > Sucht das MIT-CLI-Binary `taxolang.exe` / `taxo.exe` Nuitka-sicher.
+- **`get_backend_info(*, force_cli: bool = False, binary_path: Path | None = None) -> TaxoBackendInfo`** *(Z. 138)*
+  > Ermittelt das aktive TaxoLang-Backend (natives PyO3-Modul bevorzugt, sonst CLI).
+- **`parse_taxo_text_pure_python(raw_text: str, *, path: Path | None = None) -> dict[str, Any]`** *(Z. 242)*
+  > 3. Fallback-Stufe (100 % Pure-Python): Parst `.taxo` ins identische v0.2.0-JSON-Schema.
+- **`builtin_profiles(*, force_cli: bool = False, binary_path: Path | None = None) -> list[dict[str, str]]`** *(Z. 389)*
+  > Liefert alle eingebetteten TaxoLang-Standardprofile (`key`, `description`).
+- **`get_builtin_profile(name: str, *, force_cli: bool = False, binary_path: Path | None = None) -> str`** *(Z. 429)*
+  > Liefert den TOML-Quelltext eines eingebetteten Standardprofils (`biologie`, `warenkunde`, …).
+- **`resolve_profile_spec(profile_spec: str | Path | None, *, force_cli: bool = False, binary_path: Path | None = None) -> Iterator[Path | None]`** *(Z. 455)*
+  > Löst eine Profilangabe in einen konkreten `.profile.toml`-Pfad (oder `None` für Auto-Kaskade) auf.
+  >
+  > Unterstützt:
+  > - `None` / `""` / `"auto"` → `None` (TaxoLang-5-Stufen-Kaskade)
+  > - `"builtin:<name>"` → schreibt das eingebettete Profil temporär als `.profile.toml` aus
+  > - Pfad (`Path` oder Dateipfad-String) → prüft Existenz und liefert aufgelösten Pfad
+- **`parse_file(path: Path, *, profile_spec: str | Path | None = None, force_cli: bool = False, binary_path: Path | None = None, allow_python_fallback: bool = True) -> dict[str, Any]`** *(Z. 501)*
+  > Parst eine einzelne `.taxo`-, `.taxo.list`- oder `.taxo.inv`-Datei (3-Stufen-Fallback).
+- **`parse_directory(path: Path, *, profile_spec: str | Path | None = None, force_cli: bool = False, binary_path: Path | None = None, allow_python_fallback: bool = True) -> dict[str, Any]`** *(Z. 543)*
+  > Parst einen Sammlungsordner rekursiv und liefert `{"profile": ..., "documents": [...]}`.
+- **`build_tree(path: Path, *, profile_spec: str | Path | None = None, force_cli: bool = False, binary_path: Path | None = None) -> dict[str, Any]`** *(Z. 587)*
+  > Liefert den redundanzfreien Stammbaum-Graph (`roots`, `nodes`, `cycles`) eines Ordners.
+- **`render_tree_mermaid(path: Path, *, profile_spec: str | Path | None = None, force_cli: bool = False, binary_path: Path | None = None) -> str`** *(Z. 620)*
+  > Rendert den Stammbaum eines Ordners als Mermaid-Flussdiagramm (`flowchart TD`).
+- **`check_directory(path: Path, *, profile_spec: str | Path | None = None, force_cli: bool = False, binary_path: Path | None = None) -> dict[str, Any]`** *(Z. 701)*
+  > Validiert einen Sammlungsordner inkl. `.taxo.list` und `.taxo.inv`.
 
 ---
 

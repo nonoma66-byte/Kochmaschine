@@ -1,6 +1,6 @@
 # Code-Referenz: KochmaschinePY
 
-- **Version:** `v0.1.0.0`
+- **Version:** `v0.2.0`
 - **Generator:** `uv run python desktop/tools/generate_docs.py`
 
 > Automatisch und deterministisch aus Python-AST (`ast`) und Typst-Vorlagen generiert.
@@ -10,8 +10,8 @@
 | Bereich | Referenzdatei | Umfang |
 | :--- | :--- | :--- |
 | **Einstieg & Werkzeuge** (`desktop/main.py`, `desktop/tools/`) | [referenz/root.md](referenz/root.md) | 2 Python-Dateien |
-| **Kernlogik** (`core/cooklang_core/` & `desktop/core/`) | [referenz/core.md](referenz/core.md) | 17 Module |
-| **Benutzeroberfläche** (`desktop/ui/`) | [referenz/ui.md](referenz/ui.md) | 16 Module |
+| **Kernlogik** (`core/cooklang_core/` & `desktop/core/`) | [referenz/core.md](referenz/core.md) | 22 Module |
+| **Benutzeroberfläche** (`desktop/ui/`) | [referenz/ui.md](referenz/ui.md) | 20 Module |
 | **Plugins** (`desktop/plugins/`, API v2.1) | [referenz/plugins.md](referenz/plugins.md) | 1 Plugins |
 | **Assets & Typst-Vorlagen** (`templates/` & `desktop/assets/`) | [referenz/assets.md](referenz/assets.md) | 4 `.typ`-Vorlagen |
 

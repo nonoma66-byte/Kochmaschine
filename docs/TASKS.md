@@ -43,6 +43,24 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 - [x] Druck- & Etiketten-Dialog (`print_dialog.py`) anbinden (mit `TypstParamsWidget` & `render_typst`)
 - [x] Windows-Build-Skript (`desktop/build.ps1` / `installer.iss` / Portable-Modus) für Kochmaschine Desktop anpassen
 
+### Stufe 4 (Spec 001): Editor-Komfort, Klartext-Diagnosen & Rezept-Kopf-Formular
+*Referenz: [docs/specs/001-editor-komfort-diagnosen/spec.md](specs/001-editor-komfort-diagnosen/spec.md)*
+
+- [x] `tools/cook2json/src/main.rs`: `errors` & `warnings` aus `cooklang-rs`-`SourceReport` als strukturiertes `diagnostics`-Array (`severity`, `line`, `col`, `message`, `snippet`) ausgeben – auch bei Parse-Fehlern als valides JSON – und `cook2json.exe` neu bauen
+- [x] `core/cooklang_core/models.py` & `parser.py`: `ParseDiagnostic`-Dataclass am `Recipe`-Objekt, In-Memory-Timer-Vorverarbeitung (`sek`/`Minuten`/`Std`/`d` → `s`/`min`/`h`, Komma → Punkt) inkl. gelber Warnungen & 1-Klick-Bereinigungsfunktion
+- [x] `core/cooklang_core/frontmatter.py`: `rest time` & `source` ergänzen, zeilengenaue Hausregel-Diagnosen (Komma in Mengen, `**Fett**`/`*Kursiv*`, `###`, mehrzeilige `tags:`, `@-`/`@+`/`@&`/`|`, isolierte `~`) und 100 % verlustfreien Roundtrip inkl. unbekannter YAML-Schlüssel per `pytest` absichern
+- [x] `desktop/ui/recipe_header_form.py` & `main_window.py`: Rezept-Kopf-Formular über dem `cook_editor` (Standardfelder + einklappbare „Nährwerte & Details“ mit Plugin-Slot + Umschalter `Formular ↔ YAML-Rohtext`)
+- [x] `desktop/ui/recipe_preview.py` & `templates/rezept.typ`: Ausklappbares Diagnose-Banner mit Klick-Sprung in die richtige Zeile (inkl. Frontmatter-Zeilenoffset im Formular-Modus), deutsche Timer-Anzeige (inkl. `2 Tage (48 h)` ab 48 h) und `rest time`-Darstellung
+- [x] `desktop/ui/cook_editor.py` & `sigil_dialogs.py`: `detect_cooklang_element_at` auf `#Utensil` & `~Timer` erweitern; In-Place-Dialoge bei Doppelklick/Toolbar für `@Zutat`/Unterrezept (`@./...` + „Grundrezept anlegen“ + `(optional)` + Plugin-Fußzeilen-Slot), `#Utensil` und `~Timer`
+
+### Stufe 5 (Spec 002): Vorwärts-/Rückwärts-Planer, `.ics`-Export & Küchen-Kalender
+*Referenz: [docs/specs/002-langzeit-planung-kalender/spec.md](specs/002-langzeit-planung-kalender/spec.md)*
+
+- [x] `core/cooklang_core/scheduler.py`: Qt-freier Vorwärts-/Rückwärts-Terminrechner (Fallback aus `prep time`/`cook time`/`rest time` + Extraktion von Timern & Langzeit-Etappen in Tagen/Wochen/Monaten/Jahren, Vergangenheits-Warnung, Einkaufs-Vorlaufzeit) + `pytest`-Tests
+- [x] `core/cooklang_core/ics_export.py`: Abhängigkeitsfreier RFC-5545-`.ics`-Generator (`VEVENT` + `VALARM`, `VALUE=DATE` vs. Uhrzeit-Events, `UID`, `DTSTAMP`, 75-Oktett-Folding) + `pytest`-Tests
+- [x] `core/cooklang_core/batches.py`: Qt-freier Reader/Writer für aktive Ansätze in `batches.toml` (strikt getrennt von `pantry.toml`) inkl. Übergabe fertiger Ansätze nach `pantry.toml` + `pytest`-Tests
+- [x] `desktop/ui/kitchen_calendar_view.py`: „Küchen-Radar“ (`QCalendarWidget`) aus `.menu`, `pantry.toml` (`expire`) und `batches.toml` sowie Dialog „Ansatz starten“ (Etappen anpassen → `.ics`-Export + `batches.toml`-Eintrag + Typst-Etikett *„Angesetzt am / Fertig ab“*)
+
 ---
 
 ## Phase 3 – Kochmaschine Mobile (`mobile/` – Android/Tablet)
@@ -72,9 +90,20 @@ Diese Checkliste strukturiert die Umsetzung in kleine, testbare Meilensteine.
 - [ ] Export-Preprocessor (`register_export_preprocessor`) für Typst-PDF und ePub inkl. Bild-Spiegelung nach `bilder/` bauen
 - [ ] Generierung ganzer Rezept-Kapitel und automatischer Zutatenregister (`project().add_file`) umsetzen
 
-### TaxoLang-Warenkunde-Plugin
+### TaxoLang-Warenkunde-Plugin (Spec 003)
+*Referenz: [docs/specs/003-taxolang-warenkunde-ersatz/spec.md](specs/003-taxolang-warenkunde-ersatz/spec.md)*
+
 - [ ] `warenkunde.profile.toml` und Beispiel-`.taxo`-Dateien im TaxoLang-Repo finalisieren
-- [ ] Plugin (`plugins/taxolang_warenkunde/`) mit `taxo parse`-JSON-Loader (`run_background`) und `~`-Matching-Index bauen
-- [ ] Hover-Tooltips (`register_hover_provider`), `&Konflikt`-Hinweise und Ein-Klick-Übernahme von `> Rezepthinweis:` umsetzen
-- [ ] Automatische Nährwert-Berechnung aus `nutrition_per_100g` für den `.cook`-YAML-Kopf anbinden
-- [ ] Datenbrücke zu `templates/etiketten_a4.typ` (Apotheker-Etiketten) und zum Kochbuch-Glossar in SchreibmaschinePY herstellen
+- [x] `core/taxolang_engine.py` (3-Stufen-Fallback: PyO3 → CLI → Pure-Python) und `ui/taxo_card_editor.py` aus `SchreibmaschinePY v5.6.0.0` nach `desktop/` übernehmen
+- [x] Plugin `plugins/taxolang_warenkunde/` (API v2.1, portabel für Kochmaschine & SchreibmaschinePY) mit asynchronem `~Name`/`~Synonym`-Matching-Index (`run_background`) umsetzen
+- [x] Kollisionsfreie Editor- & Vorschau-Interaktion: Hover-Tooltips (`register_hover_provider`), `Strg+Klick` auf `@Zutat` → `TaxoCardEditor` (inkl. vorbefüllter Neuanlage), Vorschau-Klick, `&Konflikt`-Seitenpanel sowie Fußzeilen-Slot im `@Zutat`-Dialog (Spec 001) inkl. `> Rezepthinweis:`-Übernahme
+- [x] Ein-Klick-`&Ersatz`-Tausch in 3 Modi (Im Rezept ersetzen / Als Variante speichern / Sitzungsbasiert für Vorschau & Einkaufsliste)
+- [x] Nährwert-Assistent im Rezept-Kopf-Formular (Spec 001) aus `nutrition_per_100g` inkl. Einheiten-Umrechnung und transparenter Liste nicht berechenbarer Zutaten
+- [x] Datenbrücke zu `templates/etiketten_a4.typ` (botanischer Name, Familie, `#Pflanzenteil` & optional `.spice.jpg`-Unterstützung in der Typst-Vorlage) sowie bebildertes Kochbuch-Glossar für SchreibmaschinePY
+
+### Web- & Freitext-Importer (Spec 004)
+*Referenz: [docs/specs/004-web-freitext-importer/spec.md](specs/004-web-freitext-importer/spec.md)*
+
+- [x] `core/cooklang_core/importer.py`: Qt-freier JSON-LD-/JSON-/Freitext-Konverter (Schema.org `Recipe` inkl. `@graph` & `HowToSection`, Tandoor/Mealie, deutscher Bruch-/Komma-/Einheiten-Normalisierer, Einmal-Annotation gegen doppelte Mengen) + `pytest`-Tests
+- [x] Plugin `plugins/web_importer/` (API v2.1): Asynchroner URL-Import (`run_background`), Zwischenablage-/HTML-/Freitext-Fallback, Datei-Import, opt-in Titelbild-Download (`media.py`) und interaktiver Vorschau-Dialog mit Live-Diagnose aus Spec 001
+- [x] Optionaler GLiNER-Turbo mit gemeinsamer Modell-Suchkette (`%LOCALAPPDATA%\Maschine\models\gliner\` → SchreibmaschinePY-/HuggingFace-Fallback), striktem Lazy Loading/Auto-Unload, Zero-Shot-Labels (`Zutat`, `Menge`, `Einheit`, `Küchengerät`, `Zeitangabe`, `Temperatur`) und nahtlosem Regel-Fallback ohne ML-Abhängigkeit im Nuitka-Basis-Build

@@ -5,32 +5,54 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from PySide6.QtCore import QPoint, QTimer, Signal
-from PySide6.QtGui import QFont, QMouseEvent, QTextCursor
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import QPlainTextEdit, QTextEdit
 
 from core.themes import BUILTIN_THEMES, Theme
 from ui.cook_highlighter import CooklangHighlighter
 from ui.hover_preview import HoverPreviewPopup
 
-_RE_INGREDIENT_AT_CURSOR = re.compile(
-    r"@(?P<name>[^@#~\n{}]+?)(?:\{(?P<qty>[^{}\n]*)\})?(?:\((?P<note>[^)\n]*)\))?"
-    r"(?=(?:[\s.,;:!?)]|$))"
-)
 _RE_INGREDIENT_BRACED = re.compile(
-    r"@(?P<name>[^@#~\n{}]+?)\{(?P<qty>[^{}\n]*)\}(?:\((?P<note>[^)\n]*)\))?"
+    r"@(?P<opt>\?)?(?P<name>[^@#~\n{}]+?)\{(?P<qty>[^{}\n]*)\}(?:\((?P<note>[^)\n]*)\))?"
 )
-_RE_INGREDIENT_SINGLE = re.compile(r"@(?P<name>[^\s@#~\n{}.,;:!?()]+)")
+_RE_INGREDIENT_SINGLE = re.compile(r"@(?P<opt>\?)?(?P<name>[^\s@#~\n{}.,;:!?()]+)")
+_RE_COOKWARE_BRACED = re.compile(
+    r"#(?P<name>[^@#~\n{}]+?)\{(?P<qty>[^{}\n]*)\}(?:\((?P<note>[^)\n]*)\))?"
+)
+_RE_COOKWARE_SINGLE = re.compile(r"#(?P<name>[^\s@#~\n{}.,;:!?()]+)")
+_RE_TIMER_BRACED = re.compile(r"~(?P<name>[^@#~\n{}]*)\{(?P<qty>[^{}\n]*)\}")
+
+
+def _split_qty_unit(raw_inner: str) -> tuple[str, str, bool]:
+    """Zerlegt den Inhalt von `{...}` in `(quantity, unit, fixed)`."""
+    inner = (raw_inner or "").strip()
+    if not inner:
+        return "", "", False
+    if "%" in inner:
+        q_part, u_part = inner.split("%", 1)
+    else:
+        q_part, u_part = inner, ""
+    q_clean = q_part.strip()
+    fixed = q_clean.startswith("=")
+    if fixed:
+        q_clean = q_clean[1:].strip()
+    return q_clean, u_part.strip(), fixed
 
 
 def detect_cooklang_element_at(text: str, col: int) -> tuple[str, dict[str, Any]] | None:
-    """Erkennt `@Zutat` an einer Zeilenposition (für Plugin-API v2.1 Hover-Provider, z. B. Warenkunde)."""
+    """Erkennt `@Zutat`, `#Utensil` oder `~Timer` an einer Zeilenposition (Hover & In-Place-Dialoge)."""
+    # 1. Zutaten & Unterrezepte (@...)
     for pattern in (_RE_INGREDIENT_BRACED, _RE_INGREDIENT_SINGLE):
         for m in pattern.finditer(text):
             if m.start() <= col <= m.end():
                 name = m.group("name").strip()
                 if not name:
                     continue
+                raw_qty = m.group("qty") if "qty" in m.groupdict() and m.group("qty") is not None else ""
+                note = m.group("note").strip() if "note" in m.groupdict() and m.group("note") else ""
+                qty, unit, fixed = _split_qty_unit(raw_qty)
+                opt_flag = bool(m.group("opt")) or ("optional" in note.lower())
                 return "ingredient", {
                     "type": "ingredient",
                     "name": name,
@@ -38,15 +60,60 @@ def detect_cooklang_element_at(text: str, col: int) -> tuple[str, dict[str, Any]
                     "text": m.group(0),
                     "start": m.start(),
                     "end": m.end(),
+                    "quantity": qty,
+                    "unit": unit,
+                    "fixed": fixed,
+                    "optional": opt_flag,
+                    "note": note,
+                    "is_subrecipe": name.startswith("./"),
                 }
+
+    # 2. Küchenutensilien (#...)
+    for pattern in (_RE_COOKWARE_BRACED, _RE_COOKWARE_SINGLE):
+        for m in pattern.finditer(text):
+            if m.start() <= col <= m.end():
+                name = m.group("name").strip()
+                if not name:
+                    continue
+                raw_qty = m.group("qty") if "qty" in m.groupdict() and m.group("qty") is not None else ""
+                note = m.group("note").strip() if "note" in m.groupdict() and m.group("note") else ""
+                return "cookware", {
+                    "type": "cookware",
+                    "name": name,
+                    "key": name,
+                    "text": m.group(0),
+                    "start": m.start(),
+                    "end": m.end(),
+                    "quantity": raw_qty.strip(),
+                    "note": note,
+                }
+
+    # 3. Timer (~...{...})
+    for m in _RE_TIMER_BRACED.finditer(text):
+        if m.start() <= col <= m.end():
+            name = m.group("name").strip()
+            qty, unit, _fixed = _split_qty_unit(m.group("qty") or "")
+            return "timer", {
+                "type": "timer",
+                "name": name,
+                "key": name or m.group(0),
+                "text": m.group(0),
+                "start": m.start(),
+                "end": m.end(),
+                "quantity": qty,
+                "unit": unit,
+            }
+
     return None
 
 
 class CookEditor(QPlainTextEdit):
-    """Fokussierter `.cook`-Quelltext-Editor mit Syntax-Highlighting und Plugin-Hover-Brücke."""
+    """Fokussierter `.cook`-Quelltext-Editor mit Syntax-Highlighting, Diagnose-Sprung & Sigil-Hooks."""
 
     contentChangedDebounced = Signal(str)
     dirtyChanged = Signal(bool)
+    sigilDoubleClicked = Signal(str, dict)
+    sigilCtrlClicked = Signal(str, dict)
 
     DEFAULT_FONT_PT = 11.5
 
@@ -80,6 +147,11 @@ class CookEditor(QPlainTextEdit):
         self._hover_timer.setSingleShot(True)
         self._hover_timer.setInterval(380)
         self._hover_timer.timeout.connect(self._trigger_hover_check)
+
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setSingleShot(True)
+        self._flash_timer.setInterval(1500)
+        self._flash_timer.timeout.connect(lambda: self.setExtraSelections([]))
 
         self.textChanged.connect(self._on_text_changed)
         self.apply_theme(self._theme)
@@ -204,9 +276,79 @@ class CookEditor(QPlainTextEdit):
     def insert_note(self) -> None:
         self.insert_snippet("\n> Hinweis: ", "Tipp zur Zubereitung", "\n")
 
+    def replace_span_in_block(self, block_number: int, start_col: int, end_col: int, new_text: str) -> bool:
+        """Ersetzt einen Sigil-Bereich in der angegebenen Zeile sauber in-place."""
+        block = self.document().findBlockByNumber(block_number)
+        if not block.isValid():
+            return False
+        abs_start = block.position() + max(0, start_col)
+        abs_end = block.position() + max(start_col, end_col)
+        cursor = self.textCursor()
+        cursor.beginEditBlock()
+        cursor.setPosition(abs_start)
+        cursor.setPosition(abs_end, QTextCursor.MoveMode.KeepAnchor)
+        cursor.insertText(new_text)
+        cursor.endEditBlock()
+        self.setTextCursor(cursor)
+        self.setFocus()
+        return True
+
+    def jump_to_line(self, line_number: int, col: int = 1) -> None:
+        """Setzt den Cursor in eine 1-basierte Zeile/Spalte und hebt sie kurz hervor."""
+        block_idx = max(0, min(line_number - 1, max(0, self.document().blockCount() - 1)))
+        block = self.document().findBlockByNumber(block_idx)
+        if not block.isValid():
+            return
+        col_offset = max(0, min(col - 1, len(block.text())))
+        cursor = self.textCursor()
+        cursor.setPosition(block.position() + col_offset)
+        self.setTextCursor(cursor)
+        self.centerCursor()
+        self.setFocus()
+
+        sel = QTextEdit.ExtraSelection()
+        bg = QColor(self._theme.spellcheck_fg)
+        bg.setAlpha(55)
+        sel.format.setBackground(bg)
+        sel.format.setProperty(QTextCharFormat.Property.FullWidthSelection, True)
+        sel.cursor = QTextCursor(block)
+        self.setExtraSelections([sel])
+        self._flash_timer.start()
+
     # ------------------------------------------------------------------
-    # Plugin-API v2.1: Hover-Provider (z. B. TaxoLang-Warenkunde auf @Zutat)
+    # Maus-Interaktion: Doppelklick (In-Place-Dialog), Strg+Klick (Warenkunde), Hover
     # ------------------------------------------------------------------
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            cursor = self.cursorForPosition(event.position().toPoint())
+            block = cursor.block()
+            if block.isValid():
+                hit = detect_cooklang_element_at(block.text(), cursor.positionInBlock())
+                if hit is not None:
+                    etype, info = hit
+                    info["block_number"] = block.blockNumber()
+                    self.sigilDoubleClicked.emit(etype, info)
+                    event.accept()
+                    return
+        super().mouseDoubleClickEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        ):
+            cursor = self.cursorForPosition(event.position().toPoint())
+            block = cursor.block()
+            if block.isValid():
+                hit = detect_cooklang_element_at(block.text(), cursor.positionInBlock())
+                if hit is not None:
+                    etype, info = hit
+                    info["block_number"] = block.blockNumber()
+                    self.sigilCtrlClicked.emit(etype, info)
+                    event.accept()
+                    return
+        super().mousePressEvent(event)
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         super().mouseMoveEvent(event)
         if self._plugin_manager is None or not getattr(self._plugin_manager, "hover_providers", None):

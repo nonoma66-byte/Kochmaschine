@@ -53,6 +53,24 @@
     let family = entry.at("family", default: "")
     let subtitle = entry.at("subtitle", default: "")
     let meta = entry.at("meta", default: "")
+    let img = entry.at("image", default: "")
+    let text_block = align(center + horizon)[
+      #text(size: 10.5pt, weight: "bold", tracking: 0.4pt)[#upper(title)]
+      #if botanical != "" [
+        #v(1.2pt)
+        #text(size: 7.5pt, style: "italic", fill: brass)[#botanical]
+      ]
+      #if family != "" or subtitle != "" [
+        #v(1.2pt)
+        #text(size: 6.8pt, fill: muted)[#(family, subtitle).filter(x => x != "").join(" · ")]
+      ]
+      #if meta != "" [
+        #v(2pt)
+        #line(length: 65%, stroke: 0.35pt + brass)
+        #v(1.5pt)
+        #text(size: 6.8pt, fill: muted)[#meta]
+      ]
+    ]
     box(
       width: cell_w,
       height: cell_h,
@@ -71,22 +89,23 @@
               stroke: 0.35pt + brass,
               inset: (x: 2.5mm, y: 1.8mm),
               [
-                #align(center + horizon)[
-                  #text(size: 10.5pt, weight: "bold", tracking: 0.4pt)[#upper(title)]
-                  #if botanical != "" [
-                    #v(1.2pt)
-                    #text(size: 7.5pt, style: "italic", fill: brass)[#botanical]
-                  ]
-                  #if family != "" or subtitle != "" [
-                    #v(1.2pt)
-                    #text(size: 6.8pt, fill: muted)[#(family, subtitle).filter(x => x != "").join(" · ")]
-                  ]
-                  #if meta != "" [
-                    #v(2pt)
-                    #line(length: 65%, stroke: 0.35pt + brass)
-                    #v(1.5pt)
-                    #text(size: 6.8pt, fill: muted)[#meta]
-                  ]
+                #if img != "" [
+                  #grid(
+                    columns: (12mm, 1fr),
+                    column-gutter: 2mm,
+                    align: horizon,
+                    box(
+                      width: 12mm,
+                      height: 12mm,
+                      clip: true,
+                      radius: 2pt,
+                      stroke: 0.35pt + brass,
+                      image(img, width: 12mm, height: 12mm, fit: "cover"),
+                    ),
+                    text_block,
+                  )
+                ] else [
+                  #text_block
                 ]
               ],
             )
@@ -99,6 +118,22 @@
     let subtitle = entry.at("subtitle", default: "")
     let botanical = entry.at("botanical", default: "")
     let meta = entry.at("meta", default: "")
+    let img = entry.at("image", default: "")
+    let text_block = align(left + horizon)[
+      #text(size: 10.5pt, weight: "bold")[#title]
+      #if botanical != "" [
+        #v(1pt)
+        #text(size: 7.5pt, style: "italic", fill: muted)[#botanical]
+      ]
+      #if subtitle != "" [
+        #v(1pt)
+        #text(size: 7.5pt, fill: muted)[#subtitle]
+      ]
+      #if meta != "" [
+        #v(2pt)
+        #text(size: 7pt, fill: muted)[#meta]
+      ]
+    ]
     box(
       width: cell_w,
       height: cell_h,
@@ -113,20 +148,22 @@
           inset: (x: 3mm, y: 2mm),
           [
             #set text(font: ("Segoe UI", "DejaVu Sans"))
-            #align(left + horizon)[
-              #text(size: 10.5pt, weight: "bold")[#title]
-              #if botanical != "" [
-                #v(1pt)
-                #text(size: 7.5pt, style: "italic", fill: muted)[#botanical]
-              ]
-              #if subtitle != "" [
-                #v(1pt)
-                #text(size: 7.5pt, fill: muted)[#subtitle]
-              ]
-              #if meta != "" [
-                #v(2pt)
-                #text(size: 7pt, fill: muted)[#meta]
-              ]
+            #if img != "" [
+              #grid(
+                columns: (11mm, 1fr),
+                column-gutter: 2mm,
+                align: horizon,
+                box(
+                  width: 11mm,
+                  height: 11mm,
+                  clip: true,
+                  radius: 2pt,
+                  image(img, width: 11mm, height: 11mm, fit: "cover"),
+                ),
+                text_block,
+              )
+            ] else [
+              #text_block
             ]
           ],
         )

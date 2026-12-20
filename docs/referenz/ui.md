@@ -1,6 +1,6 @@
 # Code-Referenz: Benutzeroberfläche (`ui/`)
 
-> **Version:** `v0.1.0.0` | **Module:** 16 | [← Zurück zum Index](../CODE_REFERENZ.md)
+> **Version:** `v0.2.0` | **Module:** 20 | [← Zurück zum Index](../CODE_REFERENZ.md)
 
 PySide6-Fenster, Editor, Highlighter, Panels und Dialoge.
 
@@ -8,19 +8,23 @@ PySide6-Fenster, Editor, Highlighter, Panels und Dialoge.
 
 - [`desktop/ui/__init__.py`](#desktopui-init-py) (0 Z.)
 - [`desktop/ui/command_palette.py`](#desktopuicommand-palettepy) (144 Z.)
-- [`desktop/ui/cook_editor.py`](#desktopuicook-editorpy) (245 Z.) — Cooklang-Editor (`CookEditor`) mit Syntax-Highlighting, Zoom, Debounce & Plugin-Hover-Hooks.
+- [`desktop/ui/cook_editor.py`](#desktopuicook-editorpy) (387 Z.) — Cooklang-Editor (`CookEditor`) mit Syntax-Highlighting, Zoom, Debounce & Plugin-Hover-Hooks.
 - [`desktop/ui/cook_highlighter.py`](#desktopuicook-highlighterpy) (169 Z.) — Theme-adaptiver `QSyntaxHighlighter` für Cooklang (`.cook`) gemäß CONSTITUTION.md §3.
 - [`desktop/ui/fach_import_dialog.py`](#desktopuifach-import-dialogpy) (338 Z.) — Fach-Import-Dialog (`ui/fach_import_dialog.py`) für TaxoLang (.taxo) & Cooklang (.cook).
 - [`desktop/ui/hover_preview.py`](#desktopuihover-previewpy) (597 Z.) — Hover-Vorschau, Element-Erkennung & asynchroner Typst-SVG-Cache (`ui/hover_preview.py`).
-- [`desktop/ui/main_window.py`](#desktopuimain-windowpy) (721 Z.)
+- [`desktop/ui/kitchen_calendar_view.py`](#desktopuikitchen-calendar-viewpy) (1090 Z.) — Küchen-Kalender („Küchen-Radar“) & Vorwärts-/Rückwärts-Terminplaner (`ScheduleBatchDialog`).
+- [`desktop/ui/main_window.py`](#desktopuimain-windowpy) (1053 Z.)
 - [`desktop/ui/menu_planner_view.py`](#desktopuimenu-planner-viewpy) (587 Z.) — Visueller Wochenplaner (`MenuPlannerView`) zum Bearbeiten von `.menu`-Dateien (SPEC §3.3).
 - [`desktop/ui/pantry_view.py`](#desktopuipantry-viewpy) (624 Z.) — Vorratskammer-Ansicht (`PantryView`) für `pantry.toml` (SPEC §3.3).
 - [`desktop/ui/plugin_dialog.py`](#desktopuiplugin-dialogpy) (185 Z.)
-- [`desktop/ui/print_dialog.py`](#desktopuiprint-dialogpy) (702 Z.) — Alltagsdruck- & Etiketten-Dialog (`PrintDialog`) auf Basis von `TypstParamsWidget` & `render_typst`.
-- [`desktop/ui/recipe_preview.py`](#desktopuirecipe-previewpy) (515 Z.) — Live-Rezeptvorschau (`RecipePreviewPanel`) mit Skalierung, Nährwert-Leiste, Bildern & Foto-Import.
+- [`desktop/ui/print_dialog.py`](#desktopuiprint-dialogpy) (767 Z.) — Alltagsdruck- & Etiketten-Dialog (`PrintDialog`) auf Basis von `TypstParamsWidget` & `render_typst`.
+- [`desktop/ui/recipe_header_form.py`](#desktopuirecipe-header-formpy) (468 Z.) — Kompaktes Rezept-Kopf-Formular (`RecipeHeaderForm`) nach dem Muster von `TaxoCardEditor`.
+- [`desktop/ui/recipe_preview.py`](#desktopuirecipe-previewpy) (714 Z.) — Live-Rezeptvorschau (`RecipePreviewPanel`) mit Skalierung, Nährwert-Leiste, Bildern & Foto-Import.
 - [`desktop/ui/recipe_tree.py`](#desktopuirecipe-treepy) (697 Z.) — Live-Ordnerbaum für `Rezepte/` (`RecipeTreePanel`) mit Suche, Filtern & Dateiverwaltung.
-- [`desktop/ui/shopping_view.py`](#desktopuishopping-viewpy) (508 Z.) — Einkaufslisten-Ansicht („Wagenkunde“, `ShoppingView`) gemäß SPEC §3.3.
+- [`desktop/ui/shopping_view.py`](#desktopuishopping-viewpy) (532 Z.) — Einkaufslisten-Ansicht („Wagenkunde“, `ShoppingView`) gemäß SPEC §3.3.
+- [`desktop/ui/sigil_dialogs.py`](#desktopuisigil-dialogspy) (601 Z.) — Kontextabhängige In-Place-Sigil-Dialoge (Spec 001 §4 – Kapsel-Prinzip).
 - [`desktop/ui/splash.py`](#desktopuisplashpy) (249 Z.)
+- [`desktop/ui/taxo_card_editor.py`](#desktopuitaxo-card-editorpy) (978 Z.) — Eigenständiger, profilgesteuerter TaxoLang-Zettel-Editor (`ui/taxo_card_editor.py`).
 - [`desktop/ui/typst_params_widget.py`](#desktopuitypst-params-widgetpy) (259 Z.) — Wiederverwendbares Qt-Formular-Widget für Typst-`@param`-Vorlagenfelder (`ui/typst_params_widget.py`).
 
 ---
@@ -54,9 +58,9 @@ Cooklang-Editor (`CookEditor`) mit Syntax-Highlighting, Zoom, Debounce & Plugin-
 
 ### Klassen
 
-#### `class CookEditor(QPlainTextEdit)` *(Z. 45)*
+#### `class CookEditor(QPlainTextEdit)` *(Z. 110)*
 
-Fokussierter `.cook`-Quelltext-Editor mit Syntax-Highlighting und Plugin-Hover-Brücke.
+Fokussierter `.cook`-Quelltext-Editor mit Syntax-Highlighting, Diagnose-Sprung & Sigil-Hooks.
 
 - **`__init__(self, parent = None, *, theme: Theme | None = None) -> None`**
 - **`set_plugin_manager(self, plugin_manager: Any) -> None`**
@@ -75,13 +79,21 @@ Fokussierter `.cook`-Quelltext-Editor mit Syntax-Highlighting und Plugin-Hover-B
 - **`insert_cookware(self) -> None`**
 - **`insert_timer(self) -> None`**
 - **`insert_note(self) -> None`**
+- **`replace_span_in_block(self, block_number: int, start_col: int, end_col: int, new_text: str) -> bool`**
+  > Ersetzt einen Sigil-Bereich in der angegebenen Zeile sauber in-place.
+- **`jump_to_line(self, line_number: int, col: int = 1) -> None`**
+  > Setzt den Cursor in eine 1-basierte Zeile/Spalte und hebt sie kurz hervor.
+- **`mouseDoubleClickEvent(self, event: QMouseEvent) -> None`**
+- **`mousePressEvent(self, event: QMouseEvent) -> None`**
 - **`mouseMoveEvent(self, event: QMouseEvent) -> None`**
 - **`leaveEvent(self, event) -> None`**
 
 ### Funktionen
 
-- **`detect_cooklang_element_at(text: str, col: int) -> tuple[str, dict[str, Any]] | None`** *(Z. 26)*
-  > Erkennt `@Zutat` an einer Zeilenposition (für Plugin-API v2.1 Hover-Provider, z. B. Warenkunde).
+- **`_split_qty_unit(raw_inner: str) -> tuple[str, str, bool]`** *(Z. 27)*
+  > Zerlegt den Inhalt von `{...}` in `(quantity, unit, fixed)`.
+- **`detect_cooklang_element_at(text: str, col: int) -> tuple[str, dict[str, Any]] | None`** *(Z. 43)*
+  > Erkennt `@Zutat`, `#Utensil` oder `~Timer` an einer Zeilenposition (Hover & In-Place-Dialoge).
 
 ---
 
@@ -179,11 +191,55 @@ Fokusschonendes, Theme-konformes Hover-Popup für SVGs, Thumbnails & HTML-Toolti
 
 ---
 
+## `desktop/ui/kitchen_calendar_view.py`
+
+Küchen-Kalender („Küchen-Radar“) & Vorwärts-/Rückwärts-Terminplaner (`ScheduleBatchDialog`).
+
+Entkoppelt gemäß PLAN-Leitplanke 2: Keine Direktimporte anderer Ansichten (`menu_planner_view`,
+`shopping_view`, `pantry_view`, `cook_editor`). Kommunikation läuft über Signale & Event-Bus.
+
+### Klassen
+
+#### `class ScheduleBatchDialog(QDialog)` *(Z. 130)*
+
+Direkt-Workflow: Etappen anpassen → `.ics`-Export + `batches.toml` + Gläser-Etikett.
+
+- **`__init__(self, *, recipe: Recipe | None = None, recipes_dir: Path | None = None, theme: Theme | None = None, now: datetime | None = None, parent = None) -> None`**
+- **`load_recipe(self, recipe: Recipe) -> None`**
+- **`collect_phases(self) -> list[SchedulePhase]`**
+- **`current_plan(self) -> SchedulePlan`**
+- **`recalculate(self) -> None`**
+- **`export_ics(self, output_path: Path) -> Path`**
+- **`save_to_batches(self) -> Batch | None`**
+- **`build_label_entry(self) -> dict[str, str]`**
+
+#### `class KitchenCalendarView(QWidget)` *(Z. 638)*
+
+Schlankes Küchen-Radar aus `.menu`, `pantry.toml` (`expire`) und `batches.toml`.
+
+- **`__init__(self, parent = None, *, theme: Theme | None = None) -> None`**
+- **`apply_theme(self, theme: Theme) -> None`**
+- **`set_recipes_dir(self, folder: Path | None) -> None`**
+- **`current_events(self) -> list[CalendarEvent]`**
+- **`current_batches(self) -> list[Batch]`**
+- **`refresh(self) -> None`**
+- **`select_date(self, target_date: date) -> None`**
+- **`open_schedule_dialog(self, recipe: Recipe | None = None) -> ScheduleBatchDialog`**
+- **`transfer_batch_to_pantry_now(self, batch_id: str, *, location: str = 'pantry', quantity_text: str = '1', unit: str = 'Ansatz') -> bool`**
+  > Programmatische & 1-Klick-Übernahme eines Ansatzes in `pantry.toml`.
+
+### Funktionen
+
+- **`build_batch_label_entry(*, title: str, started: date | None, target_date: date | None, notes: str = '') -> dict[str, str]`** *(Z. 92)*
+  > Erzeugt einen Etiketten-Datensatz (*„Angesetzt am … / Fertig ab …“*) für `etiketten_a4.typ`.
+
+---
+
 ## `desktop/ui/main_window.py`
 
 ### Klassen
 
-#### `class MainWindow(QMainWindow)` *(Z. 61)*
+#### `class MainWindow(QMainWindow)` *(Z. 70)*
 
 Hauptfenster von Kochmaschine Desktop (PySide6 + cooklang-core + Plugin-API v2.1).
 
@@ -197,12 +253,28 @@ Hauptfenster von Kochmaschine Desktop (PySide6 + cooklang-core + Plugin-API v2.1
 - **`_register_core_event_bus(self) -> None`**
   > Verdrahtet die entkoppelten Ansichten ausschließlich über den Event-Bus (Leitplanke 2).
 - **`open_plugin_manager(self) -> None`**
+- **`_compute_assembled_source(self) -> tuple[str, int]`**
+  > Liefert `(vollständiger_cook_text, body_zeilen_offset)` für Formular- und Rohtext-Modus.
+- **`current_source_text(self) -> str`**
+  > Liefert den vollständigen `.cook`-Quelltext (inkl. Frontmatter aus dem Formular).
+- **`register_ingredient_dialog_footer(self, builder: Callable[..., QWidget | None]) -> None`**
+  > Erweiterungs-Slot (Spec 001 §4): Plugins können Widgets in die `@Zutat`-Dialog-Fußzeile einhängen.
+- **`_on_diagnostic_clicked(self, diag: ParseDiagnostic) -> None`**
+  > Springt per Klick auf eine Diagnose exakt ins Kopffeld oder die richtige Editor-Zeile.
+- **`_on_cleanup_requested(self) -> None`**
+  > 1-Klick-Bereinigung automatisch korrigierbarer Timer-/Dezimal-/Tag-Abweichungen.
+- **`apply_session_substitutions(self, substitutions: dict[str, str]) -> None`**
+  > Aktiviert sitzungsbasierte `&Ersatz`-Tausche für Vorschau & Wagenkunde ohne Dateiänderung.
+- **`open_sigil_dialog(self, etype: str, *, existing: dict | None = None) -> None`**
+  > Öffnet den In-Place-Sigil-Dialog (Neu-Einfügen oder Bearbeiten per Doppelklick).
 - **`move_current_recipe(self) -> None`**
   > Verschiebt das aktuell geöffnete oder im Baum markierte Rezept in einen anderen Ordner.
 - **`choose_recipes_dir(self) -> None`**
 - **`set_recipes_dir(self, folder: Path) -> None`**
 - **`open_file_dialog(self) -> None`**
-- **`open_print_dialog(self, initial_mode: str | None = None) -> None`**
+- **`open_schedule_dialog(self) -> None`**
+  > Öffnet den Vorwärts-/Rückwärts-Terminplaner für das aktuelle Rezept oder frei aus dem Katalog.
+- **`open_print_dialog(self, initial_mode: str | None = None, *, initial_labels: list[dict[str, str]] | None = None) -> None`**
   > Öffnet den datengetriebenen Typst-Druck- & Etiketten-Dialog.
 - **`open_shopping_for_menu(self, menu_path: Path) -> None`**
 - **`open_file(self, path: Path) -> None`**
@@ -335,11 +407,11 @@ Unterstützt alle vier festen Typst-Vorlagen unter `templates/` (SPEC §3.4 & PL
 
 ### Klassen
 
-#### `class PrintDialog(QDialog)` *(Z. 289)*
+#### `class PrintDialog(QDialog)` *(Z. 330)*
 
 Einheitlicher Alltagsdruck-Dialog für Rezept, Wagenkunde, Pantry-Inventur & DIN-A4-Etiketten.
 
-- **`__init__(self, *, recipes_dir: Path | None = None, current_recipe_path: Path | None = None, current_menu_path: Path | None = None, settings: AppSettings | None = None, warenkunde_service: Any = None, initial_mode: str = 'rezept', theme: Theme | None = None, parent = None) -> None`**
+- **`__init__(self, *, recipes_dir: Path | None = None, current_recipe_path: Path | None = None, current_menu_path: Path | None = None, settings: AppSettings | None = None, warenkunde_service: Any = None, initial_mode: str = 'rezept', initial_labels: list[dict[str, str]] | None = None, theme: Theme | None = None, parent = None) -> None`**
 - **`add_label_row(self, entry: dict[str, str]) -> None`**
 - **`load_labels_from_pantry(self, location_filter: str = '') -> None`**
 - **`append_label_from_current_recipe(self) -> None`**
@@ -350,22 +422,61 @@ Einheitlicher Alltagsdruck-Dialog für Rezept, Wagenkunde, Pantry-Inventur & DIN
 
 ### Funktionen
 
-- **`resolve_templates_dir() -> Path`** *(Z. 72)*
+- **`resolve_templates_dir() -> Path`** *(Z. 74)*
   > Findet das `templates/`-Verzeichnis (sowohl im Monorepo-Dev-Modus als auch unter Nuitka).
-- **`build_recipe_print_payload(recipe: Recipe, *, cover_image_name: str = '') -> dict[str, Any]`** *(Z. 84)*
+- **`_format_step_text_german(step) -> str`** *(Z. 86)*
+  > Rendert einen Schritt für den Druck mit deutscher Timer-Darstellung.
+- **`build_recipe_print_payload(recipe: Recipe, *, cover_image_name: str = '') -> dict[str, Any]`** *(Z. 103)*
   > Serialisiert ein `Recipe` für `templates/rezept.typ`.
-- **`build_shopping_print_payload(items: Iterable[ShoppingItem], *, source_label: str = '', today: date | None = None) -> dict[str, Any]`** *(Z. 127)*
+- **`build_shopping_print_payload(items: Iterable[ShoppingItem], *, source_label: str = '', today: date | None = None) -> dict[str, Any]`** *(Z. 148)*
   > Serialisiert aggregierte Einkaufslisten-Posten nach Gängen für `templates/wagenkunde.typ`.
-- **`build_pantry_print_payload(pantry: Pantry, *, warn_days: int = 7, today: date | None = None) -> dict[str, Any]`** *(Z. 153)*
+- **`build_pantry_print_payload(pantry: Pantry, *, warn_days: int = 7, today: date | None = None) -> dict[str, Any]`** *(Z. 174)*
   > Serialisiert `pantry.toml` für `templates/pantry_inventur.typ`.
-- **`labels_from_pantry(pantry: Pantry, *, location_filter: str = '', warenkunde_service: Any = None) -> list[dict[str, str]]`** *(Z. 189)*
+- **`labels_from_pantry(pantry: Pantry, *, location_filter: str = '', warenkunde_service: Any = None) -> list[dict[str, str]]`** *(Z. 210)*
   > Erzeugt Etiketten-Datensätze aus `pantry.toml` (optional angereichert via Warenkunde-Service).
-- **`labels_from_recipe(recipe: Recipe, *, bottled_date: date | None = None, count: int = 1) -> list[dict[str, str]]`** *(Z. 232)*
+- **`labels_from_recipe(recipe: Recipe, *, bottled_date: date | None = None, count: int = 1) -> list[dict[str, str]]`** *(Z. 256)*
   > Erzeugt Vorrats-Etiketten für ein eingekochtes Rezept (z. B. Pesto, Marmelade).
-- **`build_labels_print_payload(labels: list[dict[str, str]]) -> dict[str, Any]`** *(Z. 251)*
+- **`labels_from_batch(batch: Batch, *, count: int = 1) -> list[dict[str, str]]`** *(Z. 275)*
+  > Erzeugt Gläser-Etiketten für einen Langzeit-Ansatz (*„Angesetzt am … · Fertig ab …“*).
+- **`build_labels_print_payload(labels: list[dict[str, str]]) -> dict[str, Any]`** *(Z. 292)*
   > Serialisiert Etiketten-Einträge für `templates/etiketten_a4.typ`.
-- **`compile_print_template(template_path: Path, output_pdf: Path, *, payload: dict[str, Any], params: dict[str, str] | None = None, extra_assets: list[Path] | None = None, typst_bin: str | Path | None = None) -> TypstResult`** *(Z. 256)*
+- **`compile_print_template(template_path: Path, output_pdf: Path, *, payload: dict[str, Any], params: dict[str, str] | None = None, extra_assets: list[Path] | None = None, typst_bin: str | Path | None = None) -> TypstResult`** *(Z. 297)*
   > Kompiliert eine Kochmaschine-Typst-Vorlage sicher im temporären `--root` zu PDF.
+
+---
+
+## `desktop/ui/recipe_header_form.py`
+
+Kompaktes Rezept-Kopf-Formular (`RecipeHeaderForm`) nach dem Muster von `TaxoCardEditor`.
+
+Trennt YAML-Metadaten sauber vom Cooklang-Body im Editor, bewahrt unbekannte
+YAML-Schlüssel verlustfrei und bietet einen Umschalter `Formular ↔ YAML-Rohtext`
+sowie einen Plugin-Slot im Bereich „Nährwerte & Details“ (z. B. Spec 003).
+
+### Klassen
+
+#### `class RecipeHeaderForm(QFrame)` *(Z. 71)*
+
+Kompaktes Formular über dem `CookEditor` für das verbindliche YAML-Frontmatter.
+
+- **`__init__(self, parent = None, *, theme: Theme | None = None) -> None`**
+- **`add_details_widget(self, widget: QWidget) -> None`**
+  > Hängt ein Plugin-Widget (z. B. Nährwert-Assistent) in den Details-Bereich ein.
+- **`add_nutrition_action(self, label: str, callback: Callable[[], Any], *, tooltip: str = '') -> QPushButton`**
+  > Komfort-Helfer für Plugins, um eine Aktion im Nährwert-Slot einzuhängen.
+- **`apply_theme(self, theme: Theme) -> None`**
+- **`is_raw_mode(self) -> bool`**
+- **`set_raw_mode(self, raw: bool, *, emit_signal: bool = True) -> None`**
+- **`load_metadata(self, metadata: dict[str, Any]) -> None`**
+  > Lädt YAML-Metadaten ins Formular und bewahrt unbekannte Schlüssel verlustfrei.
+- **`to_metadata(self) -> dict[str, Any]`**
+  > Liefert das vollständige Metadaten-Dict (Formularfelder + erhaltene Extra-Keys).
+- **`set_rest_time(self, rest_time: str) -> None`**
+  > Setzt `rest time` im Formular (z. B. aus dem `~Timer`-Dialog bei Tagen).
+- **`set_nutrition_values(self, *, calories: str = '', protein: str = '', carbohydrate: str = '', fat: str = '') -> None`**
+  > Übernimmt berechnete Nährwerte (z. B. vom Warenkunde-Plugin) ins Formular.
+- **`highlight_field(self, field_name: str) -> None`**
+  > Fokussiert und hebt ein bestimmtes Formularfeld kurz hervor (Klick auf Kopf-Diagnose).
 
 ---
 
@@ -375,13 +486,14 @@ Live-Rezeptvorschau (`RecipePreviewPanel`) mit Skalierung, Nährwert-Leiste, Bil
 
 ### Klassen
 
-#### `class RecipePreviewPanel(QWidget)` *(Z. 42)*
+#### `class RecipePreviewPanel(QWidget)` *(Z. 48)*
 
-Rechte Seitenleiste: gerenderte Rezeptvorschau, Portionsskalierung, Nährwerte & Foto-Import.
+Rechte Seitenleiste: gerenderte Rezeptvorschau, Diagnosen, Portionsskalierung, Nährwerte & Foto-Import.
 
 - **`__init__(self, parent = None, *, theme: Theme | None = None) -> None`**
 - **`apply_theme(self, theme: Theme) -> None`**
 - **`current_recipe(self) -> Recipe | None`**
+- **`diagnostics(self) -> list[ParseDiagnostic]`**
 - **`update_from_source(self, source: str, *, recipe_path: Path | None = None, preserve_servings: bool = False) -> None`**
   > Parst den Cooklang-Quelltext über `cooklang-core` und aktualisiert die Live-Vorschau.
 - **`set_target_servings(self, servings: float) -> None`**
@@ -390,6 +502,8 @@ Rechte Seitenleiste: gerenderte Rezeptvorschau, Portionsskalierung, Nährwerte &
 - **`import_photo_from_file(self, source_image: Path, *, step_number: int | None = None) -> Path | None`**
   > Importiert ein Foto normiert als `Rezeptname.jpg` bzw. `Rezeptname.<n>.jpg`.
 - **`prompt_import_photo(self, *, as_step_image: bool = False) -> Path | None`**
+- **`set_session_substitutions(self, substitutions: dict[str, str]) -> None`**
+  > Aktiviert/aktualisiert sitzungsbasierte `&Ersatz`-Tausche ohne Änderung der `.cook`-Datei.
 
 ---
 
@@ -460,13 +574,13 @@ Abhak-Status in `.shopping-checked` sowie Klartext-Export in `.shopping-list`.
 
 ### Klassen
 
-#### `class _AisleEditorDialog(QDialog)` *(Z. 82)*
+#### `class _AisleEditorDialog(QDialog)` *(Z. 83)*
 
 Kleiner Klartext-Editor für `config/aisle.conf`.
 
 - **`__init__(self, aisle_path: Path, parent = None) -> None`**
 
-#### `class ShoppingView(QWidget)` *(Z. 118)*
+#### `class ShoppingView(QWidget)` *(Z. 119)*
 
 Wagenkunde-Ansicht: Einkaufsliste aus `.menu` oder Rezeptauswahl + `aisle.conf` + Pantry-Abgleich.
 
@@ -477,12 +591,61 @@ Wagenkunde-Ansicht: Einkaufsliste aus `.menu` oder Rezeptauswahl + `aisle.conf` 
 - **`select_menu_file(self, menu_path: Path) -> None`**
   > Wechselt in den Wochenplan-Modus und wählt gezielt eine `.menu`-Datei aus.
 - **`refresh(self, *, preferred_menu: Path | None = None) -> None`**
+- **`set_session_substitutions(self, substitutions: dict[str, str]) -> None`**
+  > Aktiviert sitzungsbasierte `&Ersatz`-Tausche in-memory für die Einkaufsliste (Spec 003 Modus 3).
 - **`rebuild_shopping_list(self) -> None`**
   > Berechnet die aggregierte Einkaufsliste neu und aktualisiert den Gang-Baum.
 - **`clear_all_checked(self) -> None`**
 - **`save_list_file(self) -> Path | None`**
 - **`copy_to_clipboard(self) -> None`**
 - **`edit_aisle_conf(self) -> None`**
+
+---
+
+## `desktop/ui/sigil_dialogs.py`
+
+Kontextabhängige In-Place-Sigil-Dialoge (Spec 001 §4 – Kapsel-Prinzip).
+
+Erzeugt 100 % CONSTITUTION.md-konforme Cooklang-Syntax für:
+- `@Zutat` / Unterrezept (`@./...`) inkl. Plugin-Fußzeilen-Slot (z. B. Spec 003)
+- `#Utensil`
+- `~Timer` (Sekunden, Minuten, Stunden, Tage → `s`/`min`/`h` oder Fließtext + `rest time`)
+
+### Klassen
+
+#### `class IngredientSigilDialog(QDialog)` *(Z. 161)*
+
+In-Place-Dialog für `@Zutat` und Unterrezepte (`@./...`) inkl. Plugin-Fußzeilen-Slot.
+
+- **`__init__(self, *, initial: dict[str, Any] | None = None, recipes_dir: Path | None = None, theme: Theme | None = None, footer_builders: list[Callable[[IngredientSigilDialog], QWidget | None]] | None = None, parent = None) -> None`**
+- **`current_ingredient_name(self) -> str`**
+- **`render_sigil(self) -> str`**
+
+#### `class CookwareSigilDialog(QDialog)` *(Z. 432)*
+
+In-Place-Dialog für `#Utensil{}`.
+
+- **`__init__(self, *, initial: dict[str, Any] | None = None, theme: Theme | None = None, parent = None) -> None`**
+- **`render_sigil(self) -> str`**
+
+#### `class TimerSigilDialog(QDialog)` *(Z. 490)*
+
+In-Place-Dialog für `~Timer{Dauer%Einheit}` mit deutschem Einheiten-Dropdown.
+
+- **`__init__(self, *, initial: dict[str, Any] | None = None, theme: Theme | None = None, parent = None) -> None`**
+- **`render_result(self) -> tuple[str, str]`**
+- **`render_sigil(self) -> str`**
+
+### Funktionen
+
+- **`_normalize_qty_for_cooklang(raw: str) -> str`** *(Z. 64)*
+  > Konvertiert deutsches Komma (`1,5`) in Cooklang-Punkt (`1.5`).
+- **`format_ingredient_sigil(*, name: str, quantity: str = '', unit: str = '', fixed: bool = False, optional: bool = False, note: str = '', is_subrecipe: bool = False) -> str`** *(Z. 70)*
+  > Erzeugt ein standardkonformes `@Zutat`- oder `@./Unterrezept`-Sigil (CONSTITUTION §3).
+- **`format_cookware_sigil(*, name: str, quantity: str = '') -> str`** *(Z. 125)*
+  > Erzeugt ein standardkonformes `#Utensil{}`-Sigil.
+- **`format_timer_result(*, name: str, duration: str, unit_key: str, days_as_rest_time: bool = False) -> tuple[str, str]`** *(Z. 132)*
+  > Erzeugt `(eingefügter_text, optionales_rest_time)` für den `~Timer`-Dialog.
 
 ---
 
@@ -503,6 +666,76 @@ Start-Poster (Splash Screen) mit Titel 'Die Kochmaschine', Version, Credits & St
   > Blendet bei eigenem Bild oben Titel + Version ein und unten Status, Credits + Fortschritt.
 - **`finish_gracefully(self, window, min_ms: int = 750)`**
   > Zeigt das Fenster an und schließt das Poster nach einer kurzen Mindestzeit.
+
+---
+
+## `desktop/ui/taxo_card_editor.py`
+
+Eigenständiger, profilgesteuerter TaxoLang-Zettel-Editor (`ui/taxo_card_editor.py`).
+
+Wiederverwendbares PySide6-Widget ohne Abhängigkeiten zu SchreibmaschinePY-Interna
+(keine Importe aus `core`, `ui.*` oder `plugins`) — direkt einsetzbar in
+SchreibmaschinePY, Kochmaschine und einem eigenständigen TaxoLang-Editor.
+
+### Klassen
+
+#### `class TaxoCardReference` *(dataclass)* *(Z. 52)*
+
+Leichtgewichtige Referenz auf einen vorhandenen Zettel (für `parent:` & `@`-Hilfe).
+
+- **Felder:** `card_id: str`, `title: str`, `kind: str`
+- **`display_label(self) -> str`**
+
+#### `class TaxoProfileSchema` *(dataclass)* *(Z. 66)*
+
+Geparstes TaxoLang-`.profile.toml`-Schema für die Formular-Generierung.
+
+- **Felder:** `name: str`, `description: str`, `hierarchy_field: str`, `multi_parent_field: str`, `kind_field: str`, `allowed_kinds: list[str]`, `required_fields: list[str]`, `optional_fields: list[str]`, `alias_qualifiers: list[str]`, `recommended_traits: list[str]`
+- **`default_notizkasten(cls) -> TaxoProfileSchema`**
+- **`from_toml_text(cls, toml_text: str) -> TaxoProfileSchema`**
+- **`from_toml_file(cls, path: Path) -> TaxoProfileSchema`**
+
+#### `class TaxoCardDocument` *(dataclass)* *(Z. 154)*
+
+Verlustfreie Repräsentation eines `.taxo`-Zettels (Frontmatter + Fließtext).
+
+- **Felder:** `meta: dict[str, Any]`, `body: str`, `yaml_error: str | None`, `raw_fallback: str`
+- **`parse(cls, raw_text: str) -> TaxoCardDocument`**
+- **`to_text(self) -> str`**
+
+#### `class _SigilPlainTextEdit(QPlainTextEdit)` *(Z. 233)*
+
+Fließtextfeld mit unaufdringlicher `@`- und `#`-Vervollständigung.
+
+- **`__init__(self, parent: QWidget | None = None) -> None`**
+- **`set_completion_sources(self, entities: list[str], traits: list[str]) -> None`**
+- **`keyPressEvent(self, event: QKeyEvent) -> None`**
+
+#### `class TaxoCardEditor(QWidget)` *(Z. 331)*
+
+Profilgesteuerter Zettel-Editor mit dynamischem Formular, einklappbaren
+Optionalfeldern, `+ Feld`, Sigil-Hilfe und verlustfreiem Rohtext-Umschalter.
+
+- **`__init__(self, profile: TaxoProfileSchema | None = None, parent: QWidget | None = None) -> None`**
+- **`set_profile(self, schema: TaxoProfileSchema) -> None`**
+- **`set_known_cards(self, cards: list[TaxoCardReference]) -> None`**
+- **`load_text(self, raw_text: str, *, card_id: str = '') -> None`**
+  > Lädt einen `.taxo`-Quelltext ohne Signal-Schleifen in den Editor.
+- **`to_text(self) -> str`**
+  > Liefert den aktuellen, konsistenten `.taxo`-Quelltext.
+- **`mode(self) -> str`**
+- **`is_dirty(self) -> bool`**
+- **`mark_clean(self) -> None`**
+- **`set_mode(self, mode: str) -> bool`**
+  > Wechselt verlustfrei zwischen `'form'` und `'raw'`.
+- **`add_custom_field(self, field_name: str, initial_value: str = '') -> bool`**
+  > Fügt ein freies YAML-Feld dem Formular hinzu (programmatisch oder via `+ Feld`).
+- **`showEvent(self, event) -> None`**
+- **`_adjust_splitter_for_meta(self) -> None`**
+  > Passt den vertikalen Splitter automatisch an die echte Formularhöhe an:
+  > Eingeklappt ohne Scrollbar, aufgeklappt großzügig (und jederzeit frei ziehbar).
+- **`_sync_form_to_doc(self) -> None`**
+  > Überträgt Formular-Werte verlustfrei zurück in `self._doc`.
 
 ---
 

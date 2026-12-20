@@ -43,6 +43,7 @@
 #if data.at("yield_text", default: "") != "" { meta_parts.push(data.yield_text) }
 #if data.at("prep_time", default: "") != "" { meta_parts.push("Vorb.: " + data.prep_time) }
 #if data.at("cook_time", default: "") != "" { meta_parts.push("Garzeit: " + data.cook_time) }
+#if data.at("rest_time", default: "") != "" { meta_parts.push("Ruhezeit: " + data.rest_time) }
 #if data.at("author", default: "") != "" { meta_parts.push("Autor: " + data.author) }
 
 #let cover_rel = data.at("cover_image", default: "")

@@ -76,6 +76,39 @@ desktop/portable.flag
 _typst_data_*.json
 *.typ.pdf
 
+# --- KI-/GLiNER-Modelle & Plugin-Laufzeitdaten ---
+*.onnx
+*.onnx.data
+*.safetensors
+plugin_data/
+plugin_configs/
+desktop/plugin_data/
+desktop/plugin_configs/
+text-core-sidecar*
+
+# --- Secrets, Schlüssel & lokale Datenbanken ---
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Lizenzpflichtige Wörterbücher (Release-Lizenz-Check) ---
+*.dic
+*.aff
+openthesaurus.txt
+
+# --- Persönliche Testdaten, Exporte & Editor-Reste ---
+/Rezepte/
+*.ics
+*.zip
+.DS_Store
+*.swp
+*.swo
+
 # --- Windows & Editoren ---
 Thumbs.db
 desktop.ini

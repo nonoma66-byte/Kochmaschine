@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+
+@dataclass
+class ParseDiagnostic:
+    """Strukturierte Diagnose aus `cooklang-rs` (`cook2json`), Vorverarbeitung oder Hausregel-Linter."""
+
+    severity: str  # "error" | "warning"
+    line: int = 1
+    col: int = 1
+    message: str = ""
+    snippet: str = ""
+    source: str = "parser"  # "parser" | "normalizer" | "linter"
+    section: str = "body"  # "header" | "body"
+    field_name: str = ""
+    fixable: bool = False
 
 
 @dataclass
@@ -121,11 +136,13 @@ class Recipe:
     title: str
     path: Path | None = None
     author: str = ""
+    source: str = ""
     servings: float | None = None
     base_servings: float | None = None
     yield_text: str = ""
     prep_time: str = ""
     cook_time: str = ""
+    rest_time: str = ""
     course: str = ""
     tags: list[str] = field(default_factory=list)
     nutrition: Nutrition = field(default_factory=Nutrition)
@@ -135,6 +152,8 @@ class Recipe:
     timers: list[Timer] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    diagnostics: list[ParseDiagnostic] = field(default_factory=list)
+    long_term_hints: list[str] = field(default_factory=list)
     scale_factor: float = 1.0
 
 
@@ -239,3 +258,76 @@ class PantryMatchResult:
         if total == 0:
             return 1.0
         return len(self.available) / total
+
+
+@dataclass
+class SchedulePhase:
+    """Eine editierbare Zeit-Etappe eines Rezepts für den Vorwärts-/Rückwärts-Terminrechner."""
+
+    title: str
+    amount: float
+    unit: str  # "s" | "min" | "h" | "d" | "w" | "mo" | "y"
+    notes: str = ""
+    source: str = "manual"  # "timer" | "text" | "metadata" | "manual"
+
+
+@dataclass
+class Milestone:
+    """Ein konkret berechneter Termin-Meilenstein (für Kalender, `batches.toml` & `.ics`)."""
+
+    title: str
+    at: datetime
+    all_day: bool = False
+    kind: str = "step"  # "shopping" | "start" | "step" | "finish"
+    notes: str = ""
+    done: bool = False
+    reminder_minutes_before: int | None = None
+
+
+@dataclass
+class SchedulePlan:
+    """Vollständiges Ergebnis einer Vorwärts- oder Rückwärts-Terminberechnung."""
+
+    recipe_title: str
+    recipe_ref: str = ""
+    mode: str = "forward"  # "forward" | "backward"
+    all_day: bool = False
+    phases: list[SchedulePhase] = field(default_factory=list)
+    start_at: datetime | None = None
+    finish_at: datetime | None = None
+    milestones: list[Milestone] = field(default_factory=list)
+    shopping_lead_days: int = 3
+    starts_in_past: bool = False
+    past_warning: str = ""
+    alternative_finish_at: datetime | None = None
+
+
+@dataclass
+class Batch:
+    """Ein aktiver oder abgeschlossener Küchen-Ansatz in `Rezepte/batches.toml`."""
+
+    id: str
+    recipe: str
+    title: str
+    started: date | None = None
+    target_date: date | None = None
+    all_day: bool = True
+    milestones: list[Milestone] = field(default_factory=list)
+    notes: str = ""
+    status: str = "active"  # "active" | "ready" | "transferred" | "archived"
+
+
+@dataclass
+class CalendarEvent:
+    """Vereinheitlichter Termin im Küchen-Radar aus `.menu`, `pantry.toml` oder `batches.toml`."""
+
+    event_date: date
+    source: str  # "menu" | "pantry" | "batch"
+    title: str
+    subtitle: str = ""
+    at: datetime | None = None
+    all_day: bool = True
+    kind: str = ""
+    ref_path: Path | None = None
+    batch_id: str = ""
+    done: bool = False

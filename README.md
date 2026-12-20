@@ -1,6 +1,6 @@
 # Kochmaschine
 
-[![Version](https://img.shields.io/badge/Version-0.1.0.0-blue)](docs/RELEASE_NOTES_v0.1.0.0.md)
+[![Version](https://img.shields.io/badge/Version-0.2.0-blue)](docs/RELEASE_NOTES_v0.2.0.md)
 [![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-yellow)](pyproject.toml)
 
@@ -12,7 +12,13 @@
 
 ---
 
-## ✨ Highlights & Funktionen (Stand v0.1.0.0)
+## ✨ Highlights & Funktionen (Stand v0.2.0)
+
+### 🆕 Neu in v0.2.0
+* **Editor-Komfort, Klartext-Diagnosen & Kopf-Formular (Spec 001):** Strukturierte `cook2json`-Diagnosen mit Klick-Sprung in die richtige Zeile (inkl. Frontmatter-Offset), In-Memory-Timer-Normalisierung & 1-Klick-Bereinigung, neue Felder `rest time` & `source`, visuelles `Formular ↔ YAML-Rohtext`-Kopf-Formular, deutsche Timer-Anzeige (`2 Tage (48 h)`) sowie In-Place-Sigil-Dialoge für `@Zutat`/Unterrezept, `#Utensil` und `~Timer`.
+* **Langzeit-Planer, `.ics`-Export & Küchen-Kalender (Spec 002):** Vorwärts-/Rückwärts-Terminrechner (`scheduler.py`), abhängigkeitsfreier RFC-5545-`.ics`-Export (`ics_export.py`), aktive Ansätze in `batches.toml` (strikt getrennt von `pantry.toml`) und „Küchen-Radar“ (`QCalendarWidget`) inkl. Übergabe fertiger Ansätze nach `pantry.toml` und Ansatz-Etiketten (*„Angesetzt am / Fertig ab“*).
+* **TaxoLang-Warenkunde-Plugin (Spec 003):** Portables API-v2.1-Plugin (`plugins/taxolang_warenkunde/`) mit `taxolang_engine.py` (PyO3 → CLI → Pure-Python) & `TaxoCardEditor`: Hover-Kurzprofile, `Strg+Klick` auf `@Zutat`, `&Konflikt`-Hinweise, **Ein-Klick-`&Ersatz`-Tausch in 3 Modi**, Nährwert-Assistent, Apotheker-Etiketten (inkl. `.spice.jpg`) und bebildertes Djot-Glossar.
+* **Web- & Freitext-Importer (Spec 004):** Qt-freier Konverter (`importer.py`) für Schema.org JSON-LD (inkl. `@graph` & `HowToSection`), Tandoor, Mealie, HTML-Fallback & Freitext mit **Einmal-Annotation**, asynchronem opt-in URL- & Titelbild-Download, Editor-Assistent (`#Utensilien` & `~Timer`) und optionalem geteiltem **GLiNER-Turbo** (Lazy Loading + Auto-Unload, null ML-Abhängigkeit im Basis-Build).
 
 ### 🍳 Kochmaschine Desktop (`desktop/` — PySide6 + `cooklang-rs`)
 * **Rezept-Werkstatt:** Live-Ordnerbaum für deinen `Rezepte/`-Ordner mit Suche (Titel, `@Zutat`, Tag, Gang), Gang-/Tag-Filtern, `+ Rezept`, `+ Ordner`, Umbenennen und **Drag-and-Drop-Verschieben** (inkl. automatischer Mitnahme von `Rezeptname.jpg` & Schrittbildern).
@@ -23,14 +29,16 @@
 * **Alltagsdruck & Gläser-Etiketten (Typst):** Vier millimetergenaue DIN-A4-Vorlagen auf Knopfdruck ([`templates/`](templates/)): Einzelrezept, Einkaufsliste, Pantry-Inventur sowie **Gläser-Etiketten** mit frei konfigurierbarem Raster, **Startposition für angebrochene Bögen** und optionalem **Apotheker-Look**.
 * **Themes, Befehlspalette & Plugin-API v2.1:** 8 eingebaute Themes, `Strg+P`-Befehlspalette, `Shift+F1`-Shortcut-Spickzettel und unveränderte Plugin-API v2.1 aus SchreibmaschinePY.
 
-### 🔌 Mitgelieferte Plugins (`desktop/plugins/`)
+### 🔌 Mitgelieferte Plugins (`desktop/plugins/` & `plugins/`, API v2.1)
 <!-- AUTO:PLUGINS:START -->
   * **Optik & UI:** `shortcut_drawer.py` (v1.0) — Shortcut-Spickzettel (Overlay)
 <!-- AUTO:PLUGINS:END -->
+* **Werkzeuge (`plugins/`):** `taxolang_warenkunde` (v1.0.0) — Kulinarische Warenkunde (`.taxo`), `&Ersatz`-Tausch, `&Konflikt`-Check, Nährwert-Assistent & Apotheker-Etiketten
+* **Quellen & Medien (`plugins/`):** `web_importer` (v1.0.0) — Web-URL (JSON-LD), Tandoor/Mealie-JSON, HTML & Freitext inkl. optionalem geteiltem GLiNER-Turbo
 
 ### 🗺️ Geplante Geschwister-Komponenten
 * **Android-/Tablet-App (`mobile/`):** Lokale Offline-Küchen-App (Capacitor + `cooklang.wasm` + Android SAF) — *Phase 3*.
-* **SchreibmaschinePY-Plugin & TaxoLang-Warenkunde (`plugins/`):** Live-Einbindung von `::: rezept`-Blöcken in Kochbücher sowie botanische Warenkunde-Tooltips & Nährwert-Assistent — *Phase 4*.
+* **SchreibmaschinePY-Kochbuch-Plugin (`plugins/schreibmaschine_cooklang/`):** Live-Einbindung von `::: rezept`-Blöcken in Kochbücher sowie automatische Zutatenregister — *Phase 4*.
 
 ---
 
@@ -92,7 +100,7 @@ Kochmaschine/
 ├── tests/                     # Unit-Tests (Core, UI, echte Typst-PDF-Tests) & Fixtures
 ├── docs/                      # SPEC, PLAN, TASKS, CODE_REFERENZ & Release Notes
 ├── mobile/                    # (Phase 3) Android-/Tablet-App (Capacitor + WASM)
-└── plugins/                   # (Phase 4) SchreibmaschinePY- & TaxoLang-Warenkunde-Plugins
+└── plugins/                   # API-v2.1-Plugins (taxolang_warenkunde, web_importer; geplant: schreibmaschine_cooklang)
 ```
 
 ---
@@ -104,6 +112,7 @@ Kochmaschine/
 * [`docs/PLAN.md`](docs/PLAN.md) – Technischer Architektur- und Umbauplan
 * [`docs/TASKS.md`](docs/TASKS.md) – Roadmap und aktueller Projektstand
 * [`docs/CODE_REFERENZ.md`](docs/CODE_REFERENZ.md) – Automatisch generierte AST- & Typst-`@param`-Referenz
+* [`docs/RELEASE_NOTES_v0.2.0.md`](docs/RELEASE_NOTES_v0.2.0.md) – Release-Hinweise für `v0.2.0`
 * [`docs/RELEASE_NOTES_v0.1.0.0.md`](docs/RELEASE_NOTES_v0.1.0.0.md) – Release-Hinweise für das Pre-Release `v0.1.0.0`
 
 ---

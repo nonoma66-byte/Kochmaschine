@@ -1,14 +1,14 @@
 # Code-Referenz: Assets & Typst-Vorlagen (`assets/`)
 
-> **Version:** `v0.1.0.0` | **Typst-Vorlagen:** 4 | [← Zurück zum Index](../CODE_REFERENZ.md)
+> **Version:** `v0.2.0` | **Typst-Vorlagen:** 4 | [← Zurück zum Index](../CODE_REFERENZ.md)
 
 Automatisch aus den `.typ`-Vorlagen (`templates/`) sowie der Ordnerstruktur unter `desktop/assets/` generiert.
 
 ## Inhaltsverzeichnis (Typst-Vorlagen)
 
-- [`templates/etiketten_a4.typ`](#templatesetiketten-a4typ) (153 Z.) — Kochmaschine — Millimetergenaue Gläser-Etiketten (DIN A4)
+- [`templates/etiketten_a4.typ`](#templatesetiketten-a4typ) (190 Z.) — Kochmaschine — Millimetergenaue Gläser-Etiketten (DIN A4)
 - [`templates/pantry_inventur.typ`](#templatespantry-inventurtyp) (114 Z.) — Kochmaschine — Vorratskammer-Bestandsliste (`pantry.toml`, DIN A4)
-- [`templates/rezept.typ`](#templatesrezepttyp) (191 Z.) — Kochmaschine — Einzelrezept (DIN A4, schlicht & zweispaltig)
+- [`templates/rezept.typ`](#templatesrezepttyp) (192 Z.) — Kochmaschine — Einzelrezept (DIN A4, schlicht & zweispaltig)
 - [`templates/wagenkunde.typ`](#templateswagenkundetyp) (91 Z.) — Kochmaschine — Einkaufsliste („Wagenkunde“, DIN A4)
 
 ---
@@ -134,6 +134,6 @@ Gruppiert nach Supermarkt-Gängen aus `config/aisle.conf` mit Abhak-Kästchen.
 
 | Unterordner | Anzahl Dateien | Beispiele |
 | :--- | ---: | :--- |
-| `assets/bin/` | 2 | `cook2json.exe`, `README.txt` |
+| `assets/bin/` | 3 | `cook2json.exe`, `README.txt`, `taxolang.exe` |
 | `assets/i18n/` | 2 | `de.json`, `en.json` |
 | `assets/import_templates/` | 3 | `kochbuch.dj.j2`, `botanik.dj.j2`, `warenkunde.dj.j2` |

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -21,7 +21,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from cooklang_core import validate_cook_syntax
+from cooklang_core import (
+    ParseDiagnostic,
+    cleanup_cook_source,
+    dump_frontmatter,
+    split_frontmatter_detailed,
+    validate_cook_syntax,
+)
 from core.i18n import tr
 from core.plugins import PluginManager
 from core.regex_store import RegexPatternStore
@@ -29,13 +35,16 @@ from core.settings import AppSettings
 from core.themes import BUILTIN_THEMES, Theme, load_all_themes
 from ui.command_palette import CommandPalette, PaletteCommand
 from ui.cook_editor import CookEditor
+from ui.kitchen_calendar_view import KitchenCalendarView, ScheduleBatchDialog
 from ui.menu_planner_view import MenuPlannerView
 from ui.pantry_view import PantryView
 from ui.plugin_dialog import PluginManagerDialog
 from ui.print_dialog import PrintDialog
+from ui.recipe_header_form import RecipeHeaderForm
 from ui.recipe_preview import RecipePreviewPanel
 from ui.recipe_tree import RecipeTreePanel
 from ui.shopping_view import ShoppingView
+from ui.sigil_dialogs import CookwareSigilDialog, IngredientSigilDialog, TimerSigilDialog
 
 
 def _make_placeholder_view(title: str, subtitle: str) -> QWidget:
@@ -80,6 +89,13 @@ class MainWindow(QMainWindow):
         self.current_file: Path | None = None
         self.project = None
         self.current_doc = None
+        self._header_dirty: bool = False
+        self._ingredient_dialog_footers: list[Callable[..., QWidget | None]] = []
+
+        self._header_debounce = QTimer(self)
+        self._header_debounce.setSingleShot(True)
+        self._header_debounce.setInterval(240)
+        self._header_debounce.timeout.connect(self._refresh_preview_from_current)
 
         self._view_modes: dict[str, tuple[str, QWidget, Callable[[], None] | None]] = {}
         self._active_mode: str = "recipes"
@@ -104,6 +120,7 @@ class MainWindow(QMainWindow):
             self.menu_view.set_recipes_dir(self.recipes_dir)
             self.shopping_view.set_recipes_dir(self.recipes_dir)
             self.pantry_view.set_recipes_dir(self.recipes_dir)
+            self.calendar_view.set_recipes_dir(self.recipes_dir)
             self.statusBar().showMessage(f"Rezepte-Ordner geladen: {self.recipes_dir}", 4000)
         else:
             self.statusBar().showMessage("Kochmaschine bereit — wähle deinen Rezepte/-Ordner unter Datei.")
@@ -126,11 +143,15 @@ class MainWindow(QMainWindow):
         # Mitte: QStackedWidget für die 4 Hauptansichten + Plugin-Ansichten
         self.stack = QStackedWidget(self.splitter)
 
-        # Rezept-Editor inkl. kompakter Cooklang-Schnellleiste
+        # Rezept-Editor inkl. Rezept-Kopf-Formular & kompakter Cooklang-Schnellleiste
         editor_page = QWidget()
         editor_lay = QVBoxLayout(editor_page)
         editor_lay.setContentsMargins(0, 0, 0, 0)
         editor_lay.setSpacing(4)
+
+        self.header_form = RecipeHeaderForm(editor_page, theme=self.theme)
+        self.header_form.metadataChanged.connect(self._on_header_metadata_changed)
+        self.header_form.rawModeToggled.connect(self._on_header_raw_mode_toggled)
 
         snippet_bar = QHBoxLayout()
         snippet_bar.setContentsMargins(6, 4, 6, 2)
@@ -138,12 +159,14 @@ class MainWindow(QMainWindow):
         self.editor = CookEditor(editor_page, theme=self.theme)
         self.editor.contentChangedDebounced.connect(self._on_editor_debounced)
         self.editor.dirtyChanged.connect(self._update_window_title)
+        self.editor.sigilDoubleClicked.connect(self._on_editor_sigil_double_clicked)
+        self.editor.sigilCtrlClicked.connect(self._on_editor_sigil_ctrl_clicked)
 
         for lbl, tip, cb in (
             ("== Abschnitt", "Cooklang-Sektion einfügen", self.editor.insert_section),
-            ("@ Zutat", "Zutat mit Menge einfügen", self.editor.insert_ingredient),
-            ("# Utensil", "Küchenutensil einfügen", self.editor.insert_cookware),
-            ("~ Timer", "Timer (s/min/h) einfügen", self.editor.insert_timer),
+            ("@ Zutat", "Zutat oder Unterrezept per Dialog einfügen", lambda: self.open_sigil_dialog("ingredient")),
+            ("# Utensil", "Küchenutensil per Dialog einfügen", lambda: self.open_sigil_dialog("cookware")),
+            ("~ Timer", "Timer / Ruhezeit per Dialog einfügen", lambda: self.open_sigil_dialog("timer")),
             ("> Hinweis", "Hinweisblock einfügen", self.editor.insert_note),
         ):
             btn = QPushButton(lbl)
@@ -157,6 +180,7 @@ class MainWindow(QMainWindow):
         self.btn_save_inline.clicked.connect(self.save_current_file)
         snippet_bar.addWidget(self.btn_save_inline)
 
+        editor_lay.addWidget(self.header_form)
         editor_lay.addLayout(snippet_bar)
         editor_lay.addWidget(self.editor, stretch=1)
 
@@ -189,11 +213,33 @@ class MainWindow(QMainWindow):
             on_activate=self.pantry_view.refresh,
         )
 
+        self.calendar_view = KitchenCalendarView(self, theme=self.theme)
+        self.calendar_view.batchesChanged.connect(self._on_batches_changed)
+        self.calendar_view.pantryChanged.connect(self._on_calendar_pantry_changed)
+        self.calendar_view.openRecipeRequested.connect(self._on_tree_recipe_selected)
+        self.calendar_view.openMenuRequested.connect(self.open_file)
+        self.calendar_view.printBatchLabelRequested.connect(
+            lambda entry: self.open_print_dialog("etiketten", initial_labels=[entry])
+        )
+        self.register_view_mode(
+            "calendar",
+            tr("view.calendar"),
+            self.calendar_view,
+            on_activate=self.calendar_view.refresh,
+        )
+
         # Rechte Seitenleiste: Live-Vorschau (Skalierung, Nährwerte, Bilder, Foto-Import) + Plugin-Tabs
         self.right_tabs = QTabWidget(self.splitter)
         self.right_tabs.setMinimumWidth(280)
         self.recipe_preview = RecipePreviewPanel(self, theme=self.theme)
         self.recipe_preview.mediaUpdated.connect(self._on_media_updated)
+        self.recipe_preview.diagnosticClicked.connect(self._on_diagnostic_clicked)
+        self.recipe_preview.cleanupRequested.connect(self._on_cleanup_requested)
+        self.recipe_preview.scheduleRequested.connect(self.open_schedule_dialog)
+        self.recipe_preview.ingredientClicked.connect(self._on_preview_ingredient_clicked)
+        self.recipe_preview.sessionSubstitutionsCleared.connect(
+            lambda: self.apply_session_substitutions({})
+        )
         self.right_tabs.addTab(self.recipe_preview, "Vorschau")
 
         self.splitter.setSizes([260, 620, 400])
@@ -210,6 +256,7 @@ class MainWindow(QMainWindow):
             ("menu", "view.menu"),
             ("shopping", "view.shopping"),
             ("pantry", "view.pantry"),
+            ("calendar", "view.calendar"),
         ):
             act = QAction(tr(label_key), self)
             act.setCheckable(True)
@@ -219,6 +266,11 @@ class MainWindow(QMainWindow):
         self._mode_actions["recipes"].setChecked(True)
 
         self.mode_toolbar.addSeparator()
+        act_sched = QAction("🗓 Ansatz / Terminplaner…", self)
+        act_sched.setToolTip("Vorwärts-/Rückwärts-Planer, .ics-Export, batches.toml & Etikett")
+        act_sched.triggered.connect(self.open_schedule_dialog)
+        self.mode_toolbar.addAction(act_sched)
+
         act_print = QAction("🖨 Drucken & Etiketten…", self)
         act_print.setToolTip("Alltagsdruck (Rezept, Wagenkunde, Pantry-Inventur, DIN-A4-Etiketten)")
         act_print.triggered.connect(lambda: self.open_print_dialog())
@@ -246,6 +298,7 @@ class MainWindow(QMainWindow):
         m_view.addAction(tr("view.menu"), lambda: self.switch_view_mode("menu"), QKeySequence("Ctrl+2"))
         m_view.addAction(tr("view.shopping"), lambda: self.switch_view_mode("shopping"), QKeySequence("Ctrl+3"))
         m_view.addAction(tr("view.pantry"), lambda: self.switch_view_mode("pantry"), QKeySequence("Ctrl+4"))
+        m_view.addAction(tr("view.calendar"), lambda: self.switch_view_mode("calendar"), QKeySequence("Ctrl+5"))
         m_view.addSeparator()
         m_view.addAction("Befehlspalette öffnen", self.open_command_palette, QKeySequence("Ctrl+P"))
         m_view.addAction("Menüleiste umschalten", self.toggle_menubar, QKeySequence("Ctrl+M"))
@@ -371,16 +424,24 @@ class MainWindow(QMainWindow):
             }}
             """
         )
+        self.header_form.apply_theme(theme)
         self.editor.apply_theme(theme)
         self.recipe_tree.apply_theme(theme)
         self.recipe_preview.apply_theme(theme)
         self.menu_view.apply_theme(theme)
         self.shopping_view.apply_theme(theme)
         self.pantry_view.apply_theme(theme)
+        self.calendar_view.apply_theme(theme)
 
     def _register_core_event_bus(self) -> None:
         """Verdrahtet die entkoppelten Ansichten ausschließlich über den Event-Bus (Leitplanke 2)."""
-        self.plugin_manager.register_event("on_menu_changed", lambda _path=None: self.shopping_view.refresh())
+        self.plugin_manager.register_event(
+            "on_menu_changed",
+            lambda _path=None: (
+                self.shopping_view.refresh(),
+                self.calendar_view.refresh(),
+            ),
+        )
         self.plugin_manager.register_event(
             "on_recipe_saved",
             lambda _path=None: (
@@ -392,7 +453,15 @@ class MainWindow(QMainWindow):
             "on_recipe_moved", lambda _old=None, _new=None: self.menu_view.refresh_menu_list()
         )
         self.plugin_manager.register_event(
-            "on_pantry_changed", lambda _path=None: self.shopping_view.rebuild_shopping_list()
+            "on_pantry_changed",
+            lambda _path=None: (
+                self.shopping_view.rebuild_shopping_list(),
+                self.calendar_view.refresh(),
+            ),
+        )
+        self.plugin_manager.register_event(
+            "on_batches_changed",
+            lambda _path=None: self.calendar_view.refresh(),
         )
         self.plugin_manager.register_event(
             "on_recipes_dir_changed",
@@ -400,6 +469,7 @@ class MainWindow(QMainWindow):
                 self.menu_view.set_recipes_dir(folder),
                 self.shopping_view.set_recipes_dir(folder),
                 self.pantry_view.set_recipes_dir(folder),
+                self.calendar_view.set_recipes_dir(folder),
             ),
         )
 
@@ -430,8 +500,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Dateien, Rezepte-Ordner & Live-Synchronisation
     # ------------------------------------------------------------------
+    def _is_document_dirty(self) -> bool:
+        return bool(self.editor.is_dirty or self._header_dirty)
+
     def _confirm_discard_if_dirty(self) -> bool:
-        if not self.editor.is_dirty:
+        if not self._is_document_dirty():
             return True
         reply = QMessageBox.question(
             self,
@@ -446,11 +519,210 @@ class MainWindow(QMainWindow):
         return reply == QMessageBox.StandardButton.Discard
 
     def _update_window_title(self, _dirty: bool = False) -> None:
-        marker = " •" if self.editor.is_dirty else ""
+        marker = " •" if self._is_document_dirty() else ""
         if self.current_file is not None:
             self.setWindowTitle(f"{self.current_file.name}{marker} — {tr('app.title')}")
         else:
             self.setWindowTitle(f"{tr('app.title')}{marker}")
+
+    def _compute_assembled_source(self) -> tuple[str, int]:
+        """Liefert `(vollständiger_cook_text, body_zeilen_offset)` für Formular- und Rohtext-Modus."""
+        if self.header_form.is_raw_mode:
+            return self.editor.toPlainText(), 0
+        meta = self.header_form.to_metadata()
+        body = self.editor.toPlainText()
+        if not meta:
+            return body, 0
+        fm = dump_frontmatter(meta)
+        clean_body = body.lstrip("\r\n")
+        stripped_prefix_lines = body[: len(body) - len(clean_body)].count("\n")
+        assembled = f"{fm}\n{clean_body}" if clean_body else f"{fm}\n"
+        offset = max(0, fm.count("\n") + 1 - stripped_prefix_lines)
+        return assembled, offset
+
+    def current_source_text(self) -> str:
+        """Liefert den vollständigen `.cook`-Quelltext (inkl. Frontmatter aus dem Formular)."""
+        text, _offset = self._compute_assembled_source()
+        return text
+
+    def register_ingredient_dialog_footer(self, builder: Callable[..., QWidget | None]) -> None:
+        """Erweiterungs-Slot (Spec 001 §4): Plugins können Widgets in die `@Zutat`-Dialog-Fußzeile einhängen."""
+        if builder not in self._ingredient_dialog_footers:
+            self._ingredient_dialog_footers.append(builder)
+
+    def _on_header_metadata_changed(self) -> None:
+        self._header_dirty = True
+        self._update_window_title()
+        self._header_debounce.start()
+
+    def _on_header_raw_mode_toggled(self, raw: bool) -> None:
+        was_dirty = self._is_document_dirty()
+        if raw:
+            # Formular -> Rohtext: kompletten Quelltext in den Editor übernehmen
+            meta = self.header_form.to_metadata()
+            body = self.editor.toPlainText()
+            if meta:
+                fm = dump_frontmatter(meta)
+                full_text = f"{fm}\n{body.lstrip(chr(13) + chr(10))}"
+            else:
+                full_text = body
+            self.editor.set_clean_text(full_text)
+            if was_dirty:
+                self.editor._set_dirty(True)
+            self._header_dirty = False
+            self._update_window_title()
+        else:
+            # Rohtext -> Formular: YAML trennen und ins Formular laden
+            full_text = self.editor.toPlainText()
+            try:
+                meta, body, _offset = split_frontmatter_detailed(full_text)
+            except (ValueError, TypeError) as exc:
+                QMessageBox.warning(
+                    self,
+                    "YAML-Kopf fehlerhaft",
+                    f"Wechsel ins Formular nicht möglich, solange das YAML-Frontmatter fehlerhaft ist:\n\n{exc}",
+                )
+                self.header_form.set_raw_mode(True, emit_signal=False)
+                return
+            self.header_form.load_metadata(meta)
+            self.editor.set_clean_text(body.lstrip("\r\n"))
+            if was_dirty:
+                self.editor._set_dirty(True)
+            self._header_dirty = False
+            self._update_window_title()
+        self._refresh_preview_from_current()
+
+    def _refresh_preview_from_current(self) -> None:
+        self.recipe_preview.update_from_source(
+            self.current_source_text(),
+            recipe_path=self.current_file,
+            preserve_servings=True,
+        )
+
+    def _on_diagnostic_clicked(self, diag: ParseDiagnostic) -> None:
+        """Springt per Klick auf eine Diagnose exakt ins Kopffeld oder die richtige Editor-Zeile."""
+        self.switch_view_mode("recipes")
+        if diag.section == "header" and not self.header_form.is_raw_mode:
+            if diag.field_name:
+                self.header_form.highlight_field(diag.field_name)
+                return
+            self.header_form.set_raw_mode(True, emit_signal=True)
+            self.editor.jump_to_line(diag.line, diag.col)
+            return
+
+        _text, offset = self._compute_assembled_source()
+        editor_line = max(1, diag.line - offset)
+        self.editor.jump_to_line(editor_line, diag.col)
+
+    def _on_cleanup_requested(self) -> None:
+        """1-Klick-Bereinigung automatisch korrigierbarer Timer-/Dezimal-/Tag-Abweichungen."""
+        before = self.current_source_text()
+        cleaned, count = cleanup_cook_source(before)
+        if count <= 0 or cleaned == before:
+            self.statusBar().showMessage("Keine automatischen Syntax-Bereinigungen erforderlich.", 3000)
+            return
+
+        if self.header_form.is_raw_mode:
+            self.editor.setPlainText(cleaned)
+        else:
+            try:
+                meta, body, _offset = split_frontmatter_detailed(cleaned)
+                self.header_form.load_metadata(meta)
+                self.editor.setPlainText(body.lstrip("\r\n"))
+                self._header_dirty = True
+            except (ValueError, TypeError):
+                self.header_form.set_raw_mode(True, emit_signal=False)
+                self.editor.setPlainText(cleaned)
+
+        self._update_window_title()
+        self._refresh_preview_from_current()
+        self.statusBar().showMessage(
+            f"{count} Syntax-Hinweis(e) in der Datei bereinigt (mit Strg+S speichern).",
+            4000,
+        )
+
+    def _on_editor_sigil_double_clicked(self, etype: str, info: dict) -> None:
+        self.open_sigil_dialog(etype, existing=info)
+
+    def _on_editor_sigil_ctrl_clicked(self, etype: str, info: dict) -> None:
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_sigil_ctrl_clicked", etype, info)
+
+    def _on_preview_ingredient_clicked(self, ingredient_name: str) -> None:
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_preview_ingredient_clicked", ingredient_name)
+
+    def apply_session_substitutions(self, substitutions: dict[str, str]) -> None:
+        """Aktiviert sitzungsbasierte `&Ersatz`-Tausche für Vorschau & Wagenkunde ohne Dateiänderung."""
+        self.recipe_preview.set_session_substitutions(substitutions)
+        self.shopping_view.set_session_substitutions(substitutions)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_session_substitutions_changed", dict(substitutions))
+
+    def open_sigil_dialog(self, etype: str, *, existing: dict | None = None) -> None:
+        """Öffnet den In-Place-Sigil-Dialog (Neu-Einfügen oder Bearbeiten per Doppelklick)."""
+        init = dict(existing or {})
+        if not existing:
+            selected = self.editor.textCursor().selectedText().replace("\u2029", " ").strip()
+            if selected:
+                init.setdefault("name", selected)
+
+        replacement = ""
+        new_rest_time = ""
+
+        if etype == "ingredient":
+            builders = list(self._ingredient_dialog_footers)
+            if hasattr(self, "plugin_manager"):
+                svc = self.plugin_manager.get_service("ingredient_dialog_footers")
+                if isinstance(svc, list):
+                    builders.extend(svc)
+            dlg = IngredientSigilDialog(
+                initial=init,
+                recipes_dir=self.recipes_dir,
+                theme=self.theme,
+                footer_builders=builders,
+                parent=self,
+            )
+            if not dlg.exec():
+                if dlg.created_subrecipe_path is not None:
+                    self.recipe_tree.refresh()
+                return
+            if dlg.created_subrecipe_path is not None:
+                self.recipe_tree.refresh()
+            replacement = dlg.render_sigil()
+        elif etype == "cookware":
+            dlg = CookwareSigilDialog(initial=init, theme=self.theme, parent=self)
+            if not dlg.exec():
+                return
+            replacement = dlg.render_sigil()
+        elif etype == "timer":
+            dlg = TimerSigilDialog(initial=init, theme=self.theme, parent=self)
+            if not dlg.exec():
+                return
+            replacement, new_rest_time = dlg.render_result()
+        else:
+            return
+
+        if existing is not None and "block_number" in existing:
+            self.editor.replace_span_in_block(
+                int(existing["block_number"]),
+                int(existing["start"]),
+                int(existing["end"]),
+                replacement,
+            )
+        else:
+            cursor = self.editor.textCursor()
+            cursor.beginEditBlock()
+            cursor.insertText(replacement)
+            cursor.endEditBlock()
+            self.editor.setTextCursor(cursor)
+            self.editor.setFocus()
+
+        if new_rest_time:
+            self.header_form.set_rest_time(new_rest_time)
+            self._header_dirty = True
+            self._update_window_title()
+            self._refresh_preview_from_current()
 
     def _on_tree_recipe_selected(self, path: Path) -> None:
         if self.current_file is not None and path.resolve() == self.current_file.resolve():
@@ -470,7 +742,7 @@ class MainWindow(QMainWindow):
             self.current_file = new_path.resolve()
             self._update_window_title()
             self.recipe_preview.update_from_source(
-                self.editor.toPlainText(),
+                self.current_source_text(),
                 recipe_path=self.current_file,
                 preserve_servings=True,
             )
@@ -491,12 +763,10 @@ class MainWindow(QMainWindow):
             return
         self.recipe_tree._prompt_move_recipe(target)
 
-    def _on_editor_debounced(self, text: str) -> None:
-        self.recipe_preview.update_from_source(
-            text,
-            recipe_path=self.current_file,
-            preserve_servings=True,
-        )
+    def _on_editor_debounced(self, _text: str) -> None:
+        self._refresh_preview_from_current()
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_text_changed_debounced", self.current_source_text())
 
     def _on_media_updated(self, saved_img: Path) -> None:
         self.recipe_tree.refresh()
@@ -545,7 +815,38 @@ class MainWindow(QMainWindow):
         if hasattr(self, "plugin_manager"):
             self.plugin_manager.emit("on_pantry_changed", pantry_path)
 
-    def open_print_dialog(self, initial_mode: str | None = None) -> None:
+    def _on_batches_changed(self, batches_path: Path) -> None:
+        self.statusBar().showMessage(f"Ansätze gespeichert: {batches_path.name}", 3000)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_batches_changed", batches_path)
+
+    def _on_calendar_pantry_changed(self, pantry_path: Path) -> None:
+        self.pantry_view.refresh()
+        self.statusBar().showMessage(f"Vorrat aktualisiert: {pantry_path.name}", 3000)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_pantry_changed", pantry_path)
+
+    def open_schedule_dialog(self) -> None:
+        """Öffnet den Vorwärts-/Rückwärts-Terminplaner für das aktuelle Rezept oder frei aus dem Katalog."""
+        recipe = self.recipe_preview.current_recipe
+        dlg = ScheduleBatchDialog(
+            recipe=recipe,
+            recipes_dir=self.recipes_dir,
+            theme=self.theme,
+            parent=self,
+        )
+        dlg.batchSaved.connect(self._on_batches_changed)
+        dlg.printLabelRequested.connect(
+            lambda entry: self.open_print_dialog("etiketten", initial_labels=[entry])
+        )
+        dlg.exec()
+
+    def open_print_dialog(
+        self,
+        initial_mode: str | None = None,
+        *,
+        initial_labels: list[dict[str, str]] | None = None,
+    ) -> None:
         """Öffnet den datengetriebenen Typst-Druck- & Etiketten-Dialog."""
         mode = initial_mode
         if mode is None:
@@ -554,6 +855,7 @@ class MainWindow(QMainWindow):
                 "menu": "wagenkunde",
                 "shopping": "wagenkunde",
                 "pantry": "pantry",
+                "calendar": "etiketten",
             }
             mode = mode_map.get(self._active_mode, "rezept")
 
@@ -567,6 +869,7 @@ class MainWindow(QMainWindow):
             settings=self.settings,
             warenkunde_service=wk_service,
             initial_mode=mode,
+            initial_labels=initial_labels,
             theme=self.theme,
             parent=self,
         )
@@ -589,12 +892,28 @@ class MainWindow(QMainWindow):
             return
         self.current_file = resolved
         text = resolved.read_text(encoding="utf-8")
-        self.editor.set_clean_text(text)
-        self.recipe_preview.update_from_source(text, recipe_path=resolved, preserve_servings=False)
+        try:
+            meta, body, _offset = split_frontmatter_detailed(text)
+        except (ValueError, TypeError):
+            self.header_form.set_raw_mode(True, emit_signal=False)
+            self.editor.set_clean_text(text)
+        else:
+            self.header_form.set_raw_mode(False, emit_signal=False)
+            self.header_form.load_metadata(meta)
+            self.editor.set_clean_text(body.lstrip("\r\n"))
+
+        self._header_dirty = False
+        self.recipe_preview.update_from_source(
+            self.current_source_text(),
+            recipe_path=resolved,
+            preserve_servings=False,
+        )
         self.recipe_tree.select_recipe_path(resolved)
         self._update_window_title()
         self.switch_view_mode("recipes")
         self.statusBar().showMessage(f"Geöffnet: {resolved.name}", 3000)
+        if hasattr(self, "plugin_manager"):
+            self.plugin_manager.emit("on_recipe_opened", resolved)
 
     def save_current_file(self) -> bool:
         if self.current_file is None:
@@ -609,9 +928,10 @@ class MainWindow(QMainWindow):
                 return False
             self.current_file = Path(chosen).resolve()
 
-        text = self.editor.toPlainText()
+        text = self.current_source_text()
         self.current_file.write_text(text, encoding="utf-8")
         self.editor.mark_saved()
+        self._header_dirty = False
         self._update_window_title()
         self.recipe_preview.update_from_source(text, recipe_path=self.current_file, preserve_servings=True)
         self.recipe_tree.refresh()
@@ -622,7 +942,7 @@ class MainWindow(QMainWindow):
         return True
 
     def check_current_syntax(self) -> None:
-        warns = validate_cook_syntax(self.editor.toPlainText())
+        warns = validate_cook_syntax(self.current_source_text())
         if not warns:
             QMessageBox.information(
                 self,
@@ -682,6 +1002,18 @@ class MainWindow(QMainWindow):
                 "aisle gaenge einkauf sortierung",
             ),
             PaletteCommand("Ansicht: Vorratskammer", "Ctrl+4", lambda: self.switch_view_mode("pantry"), "pantry vorrat"),
+            PaletteCommand(
+                "Ansicht: Küchen-Kalender",
+                "Ctrl+5",
+                lambda: self.switch_view_mode("calendar"),
+                "kalender radar batches ansaetze ablauf",
+            ),
+            PaletteCommand(
+                "Ansatz starten / Terminplaner…",
+                "",
+                self.open_schedule_dialog,
+                "termin planer rueckwaerts vorwaerts ics ansatz likoer sauerteig",
+            ),
             PaletteCommand(
                 "Drucken: Einzelrezept / Wagenkunde / Pantry…",
                 "Ctrl+Shift+P",

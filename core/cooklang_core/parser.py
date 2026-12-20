@@ -15,10 +15,22 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from cooklang_core.frontmatter import extract_nutrition, parse_tags, split_frontmatter
+from cooklang_core.frontmatter import (
+    _FRONTMATTER_RE,
+    _RE_MULTILINE_TAGS,
+    _mask_comments,
+    _offset_to_line_col,
+    extract_nutrition,
+    frontmatter_line_offset,
+    lint_cook_syntax,
+    parse_tags,
+    render_cook_document,
+    split_frontmatter,
+)
 from cooklang_core.models import (
     Cookware,
     Ingredient,
+    ParseDiagnostic,
     Recipe,
     Section,
     Step,
@@ -91,8 +103,294 @@ UNIT_NORMALIZATION_MAP: dict[str, str] = {
 }
 
 
+_TIMER_UNIT_MAP: dict[str, str] = {
+    "s": "s",
+    "sek": "s",
+    "sek.": "s",
+    "sekunde": "s",
+    "sekunden": "s",
+    "sec": "s",
+    "sec.": "s",
+    "secs": "s",
+    "second": "s",
+    "seconds": "s",
+    "min": "min",
+    "min.": "min",
+    "m": "min",
+    "minute": "min",
+    "minutes": "min",
+    "minuten": "min",
+    "h": "h",
+    "hr": "h",
+    "hrs": "h",
+    "hour": "h",
+    "hours": "h",
+    "std": "h",
+    "std.": "h",
+    "stunde": "h",
+    "stunden": "h",
+}
+
+_TIMER_DAY_UNITS: frozenset[str] = frozenset({"d", "day", "days", "tag", "tage", "tagen"})
+_TIMER_LONG_UNITS: dict[str, str] = {
+    "w": "Wochen",
+    "wk": "Wochen",
+    "wks": "Wochen",
+    "week": "Woche",
+    "weeks": "Wochen",
+    "woche": "Woche",
+    "wochen": "Wochen",
+    "mo": "Monate",
+    "mon": "Monate",
+    "month": "Monat",
+    "months": "Monate",
+    "monat": "Monat",
+    "monate": "Monate",
+    "monaten": "Monaten",
+    "y": "Jahre",
+    "yr": "Jahre",
+    "yrs": "Jahre",
+    "year": "Jahr",
+    "years": "Jahre",
+    "jahr": "Jahr",
+    "jahre": "Jahre",
+    "jahren": "Jahren",
+}
+
+_RE_TIMER_CONSTRUCT = re.compile(
+    r"~(?P<name>[^@#~\n{}]*)\{(?P<qty>[^{}%\n]*?)(?:%(?P<unit>[^{}%\n]+))?\}"
+)
+_RE_BRACED_DECIMAL_COMMA = re.compile(r"\{[^{}\n]*\d+,\d+[^{}\n]*\}")
+
+
 class CooklangParseError(RuntimeError):
     """Wird geworfen, wenn `cook2json` fehlt oder eine `.cook`-Datei nicht geparst werden kann."""
+
+    def __init__(self, message: str, *, diagnostics: list[ParseDiagnostic] | None = None) -> None:
+        super().__init__(message)
+        self.diagnostics: list[ParseDiagnostic] = list(diagnostics or [])
+
+
+def format_timer_german(
+    quantity: float | None,
+    unit: str,
+    *,
+    quantity_text: str = "",
+) -> str:
+    """Formatiert Timer-Einheiten (`s`/`min`/`h`) auf Deutsch (inkl. `2 Tage (48 h)` ab 48 h)."""
+    u = (unit or "").strip().lower()
+    q_txt = quantity_text.strip() or format_quantity(quantity)
+    if not q_txt and not u:
+        return ""
+    if u == "s":
+        return f"{q_txt} Sek.".strip()
+    if u == "min":
+        return f"{q_txt} Min.".strip()
+    if u == "h":
+        if quantity is not None and quantity >= 48.0:
+            days = quantity / 24.0
+            days_txt = format_quantity(days)
+            hours_txt = format_quantity(quantity)
+            return f"{days_txt} Tage ({hours_txt} h)"
+        return f"{q_txt} Std.".strip()
+    return f"{q_txt} {unit.strip()}".strip()
+
+
+def _format_cook_number(value: float) -> str:
+    """Formatiert eine Zahl mit Punkt für standardkonforme Cooklang-Syntax."""
+    if abs(value - round(value)) < 1e-6:
+        return str(round(value))
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
+def preprocess_cook_source(source: str) -> tuple[str, list[ParseDiagnostic], list[str]]:
+    """Normalisiert Timer-Varianten & Dezimalkommas im Speicher vor `cook2json`.
+
+    Liefert `(bereinigter_quelltext, warnungen, langzeit_hinweise)`.
+    """
+    normalized = (source or "").lstrip("\ufeff")
+    fm_match = _FRONTMATTER_RE.match(normalized)
+    if fm_match:
+        prefix = normalized[: fm_match.end()]
+        body = normalized[fm_match.end() :]
+        body_offset = prefix.count("\n")
+    else:
+        prefix = ""
+        body = normalized
+        body_offset = 0
+
+    masked = _mask_comments(body)
+    replacements: list[tuple[int, int, str]] = []
+    diags: list[ParseDiagnostic] = []
+    long_term_hints: list[str] = []
+    handled_spans: list[tuple[int, int]] = []
+
+    # 1. Timer normalisieren (~...{...%...})
+    for m in _RE_TIMER_CONSTRUCT.finditer(masked):
+        start, end = m.span()
+        raw_token = body[start:end]
+        raw_name = body[m.start("name") : m.end("name")]
+        raw_qty = body[m.start("qty") : m.end("qty")]
+        raw_unit = body[m.start("unit") : m.end("unit")] if m.group("unit") is not None else ""
+
+        rel_line, col = _offset_to_line_col(masked, start)
+        abs_line = body_offset + rel_line
+
+        qty_clean = re.sub(r"(\d+),(\d+)", r"\1.\2", raw_qty.strip())
+        comma_changed = qty_clean != raw_qty.strip()
+        unit_stripped = raw_unit.strip()
+        unit_low = unit_stripped.lower()
+
+        if not unit_stripped:
+            if comma_changed:
+                new_tok = f"~{raw_name}{{{qty_clean}}}"
+                replacements.append((start, end, new_tok))
+                handled_spans.append((start, end))
+                diags.append(
+                    ParseDiagnostic(
+                        severity="warning",
+                        line=abs_line,
+                        col=col,
+                        message=f"Dezimalkomma im Timer korrigiert: `{raw_token}` → `{new_tok}`.",
+                        snippet=raw_token,
+                        source="normalizer",
+                        section="body",
+                        fixable=True,
+                    )
+                )
+            continue
+
+        # a) Langzeiteinheiten (Wochen / Monate / Jahre) → Klartext-Meilenstein statt Countdown
+        if unit_low in _TIMER_LONG_UNITS:
+            de_unit = _TIMER_LONG_UNITS[unit_low]
+            qty_disp = qty_clean.replace(".", ",")
+            label = raw_name.strip()
+            plain_repl = f"{label} ({qty_disp} {de_unit})" if label else f"{qty_disp} {de_unit}"
+            replacements.append((start, end, plain_repl))
+            handled_spans.append((start, end))
+            long_term_hints.append(plain_repl)
+            diags.append(
+                ParseDiagnostic(
+                    severity="warning",
+                    line=abs_line,
+                    col=col,
+                    message=(
+                        f"Langzeit-Angabe `{raw_token}` als Meilenstein (`{plain_repl}`) behandelt — "
+                        "für lange Ruhezeiten bitte Fließtext + `rest time` im Kopf verwenden."
+                    ),
+                    snippet=raw_token,
+                    source="normalizer",
+                    section="body",
+                    fixable=True,
+                )
+            )
+            continue
+
+        # b) Tage (d/Tag/Tage) → Wert * 24 h
+        if unit_low in _TIMER_DAY_UNITS:
+            val = parse_quantity(qty_clean)
+            if val is not None and val > 0:
+                hours = _format_cook_number(val * 24.0)
+                new_tok = f"~{raw_name}{{{hours}%h}}"
+                replacements.append((start, end, new_tok))
+                handled_spans.append((start, end))
+                diags.append(
+                    ParseDiagnostic(
+                        severity="warning",
+                        line=abs_line,
+                        col=col,
+                        message=(
+                            f"Timer in Tagen automatisch umgerechnet: `{raw_token}` → `{new_tok}` "
+                            "(erlaubt sind nur `s`, `min`, `h`)."
+                        ),
+                        snippet=raw_token,
+                        source="normalizer",
+                        section="body",
+                        fixable=True,
+                    )
+                )
+                continue
+
+        # c) Deutsche/englische Varianten (sek/Minuten/Std → s/min/h) oder Komma → Punkt
+        mapped_unit = _TIMER_UNIT_MAP.get(unit_low)
+        if mapped_unit is not None and (mapped_unit != unit_stripped or comma_changed):
+            new_tok = f"~{raw_name}{{{qty_clean}%{mapped_unit}}}"
+            replacements.append((start, end, new_tok))
+            handled_spans.append((start, end))
+            diags.append(
+                ParseDiagnostic(
+                    severity="warning",
+                    line=abs_line,
+                    col=col,
+                    message=f"Timer normalisiert: `{raw_token}` → `{new_tok}`.",
+                    snippet=raw_token,
+                    source="normalizer",
+                    section="body",
+                    fixable=True,
+                )
+            )
+
+    # 2. Dezimalkommas in übrigen `{...}`-Mengenangaben (z. B. `@Mehl{1,5%EL}`)
+    for m in _RE_BRACED_DECIMAL_COMMA.finditer(masked):
+        start, end = m.span()
+        if any(hs <= start and end <= he for hs, he in handled_spans):
+            continue
+        raw_brace = body[start:end]
+        fixed_brace = re.sub(r"(\d+),(\d+)", r"\1.\2", raw_brace)
+        if fixed_brace == raw_brace:
+            continue
+        rel_line, col = _offset_to_line_col(masked, start)
+        replacements.append((start, end, fixed_brace))
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message=f"Dezimalkomma in Menge korrigiert: `{raw_brace}` → `{fixed_brace}`.",
+                snippet=raw_brace,
+                source="normalizer",
+                section="body",
+                fixable=True,
+            )
+        )
+
+    if not replacements:
+        return normalized, diags, long_term_hints
+
+    replacements.sort(key=lambda item: item[0])
+    chunks: list[str] = []
+    pos = 0
+    for start, end, repl in replacements:
+        if start < pos:
+            continue
+        chunks.append(body[pos:start])
+        chunks.append(repl)
+        pos = end
+    chunks.append(body[pos:])
+    rebuilt_body = "".join(chunks)
+    diags.sort(key=lambda d: (d.line, d.col))
+    return prefix + rebuilt_body, diags, long_term_hints
+
+
+def cleanup_cook_source(source: str) -> tuple[str, int]:
+    """Bereinigt automatisch korrigierbare Syntax-Abweichungen (1-Klick „In Datei bereinigen“).
+
+    Liefert `(bereinigter_text, anzahl_korrekturen)`.
+    """
+    cleaned, norm_diags, _hints = preprocess_cook_source(source)
+    changes = len(norm_diags)
+
+    # Optional: mehrzeiliges `tags:` im Frontmatter einzeilig bereinigen
+    fm_match = _FRONTMATTER_RE.match(cleaned)
+    if fm_match and _RE_MULTILINE_TAGS.search(fm_match.group(1)):
+        try:
+            meta, body = split_frontmatter(cleaned)
+            cleaned = render_cook_document(meta, body)
+            changes += 1
+        except (ValueError, TypeError):
+            pass
+
+    return cleaned, changes
 
 
 def normalize_unit(unit: str | None) -> str:
@@ -293,6 +591,58 @@ def _build_token(raw: dict[str, Any], do_norm_units: bool) -> StepToken:
     return StepToken(type="text", value=str(raw.get("value", "")))
 
 
+def _parse_cook2json_diagnostics(
+    raw_items: Any,
+    *,
+    fm_line_offset: int,
+) -> list[ParseDiagnostic]:
+    out: list[ParseDiagnostic] = []
+    if not isinstance(raw_items, list):
+        return out
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        sev = str(item.get("severity") or "error").strip().lower()
+        if sev not in ("error", "warning"):
+            sev = "error"
+        line = max(1, int(item.get("line") or 1))
+        col = max(1, int(item.get("col") or 1))
+        msg = str(item.get("message") or "").strip()
+        snippet = str(item.get("snippet") or "").strip()
+        section = "header" if (fm_line_offset > 0 and line <= fm_line_offset) else "body"
+        out.append(
+            ParseDiagnostic(
+                severity=sev,
+                line=line,
+                col=col,
+                message=msg or "Unbekannter Parser-Hinweis.",
+                snippet=snippet,
+                source="parser",
+                section=section,
+            )
+        )
+    return out
+
+
+def _merge_diagnostics(
+    parser_diags: list[ParseDiagnostic],
+    norm_diags: list[ParseDiagnostic],
+    lint_diags: list[ParseDiagnostic],
+) -> list[ParseDiagnostic]:
+    """Führt Parser-, Normalizer- und Linter-Diagnosen dublettenfrei zusammen."""
+    merged: list[ParseDiagnostic] = [*parser_diags, *norm_diags]
+    norm_lines_fixable = {d.line for d in norm_diags if d.fixable}
+
+    for d in lint_diags:
+        # Linter-Warnung für bereits vom Normalizer mit Ersatztext gemeldete Zeile nicht doppelt anzeigen
+        if d.fixable and d.section == "body" and d.line in norm_lines_fixable:
+            continue
+        merged.append(d)
+
+    merged.sort(key=lambda d: (0 if d.severity == "error" else 1, d.line, d.col))
+    return merged
+
+
 def parse_recipe_text(
     source: str,
     *,
@@ -303,7 +653,26 @@ def parse_recipe_text(
     binary_path: Path | str | None = None,
 ) -> Recipe:
     """Parst einen `.cook`-Quelltext über `cooklang-rs` (`cook2json`) in ein `Recipe`-Modell."""
-    raw_json = _run_cook2json(source, binary_path=binary_path)
+    preprocessed, norm_diags, long_term_hints = preprocess_cook_source(source)
+    raw_json = _run_cook2json(preprocessed, binary_path=binary_path)
+
+    fm_offset = frontmatter_line_offset(source)
+    parser_diags = _parse_cook2json_diagnostics(
+        raw_json.get("diagnostics"),
+        fm_line_offset=fm_offset,
+    )
+    lint_diags = lint_cook_syntax(source)
+    all_diagnostics = _merge_diagnostics(parser_diags, norm_diags, lint_diags)
+
+    has_content = bool(
+        raw_json.get("sections") or raw_json.get("ingredients") or raw_json.get("metadata")
+    )
+    if raw_json.get("ok") is False and not has_content:
+        first_msg = next(
+            (f"Zeile {d.line}: {d.message}" for d in all_diagnostics if d.severity == "error"),
+            "Fehler beim Parsen der Cooklang-Datei.",
+        )
+        raise CooklangParseError(first_msg, diagnostics=all_diagnostics)
 
     # Metadaten aus cook2json mit sauberem Frontmatter zusammenführen
     fm_meta: dict[str, Any] = {}
@@ -373,11 +742,13 @@ def parse_recipe_text(
         title=title,
         path=path.resolve() if path is not None else None,
         author=str(low_meta.get("author") or "").strip(),
+        source=str(low_meta.get("source") or "").strip(),
         servings=base_servings,
         base_servings=base_servings,
         yield_text=str(low_meta.get("yield") or "").strip(),
         prep_time=str(low_meta.get("prep time") or low_meta.get("prep_time") or "").strip(),
         cook_time=str(low_meta.get("cook time") or low_meta.get("cook_time") or "").strip(),
+        rest_time=str(low_meta.get("rest time") or low_meta.get("rest_time") or "").strip(),
         course=str(low_meta.get("course") or "").strip(),
         tags=tags,
         nutrition=nutrition,
@@ -387,6 +758,8 @@ def parse_recipe_text(
         timers=timers,
         sections=sections,
         notes=notes,
+        diagnostics=all_diagnostics,
+        long_term_hints=long_term_hints,
         scale_factor=1.0,
     )
 

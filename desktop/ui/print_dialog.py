@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -40,12 +40,14 @@ from PySide6.QtWidgets import (
 )
 
 from cooklang_core import (
+    Batch,
     Pantry,
     Recipe,
     ShoppingItem,
     aggregate_shopping_list,
     find_recipe_images,
     format_quantity,
+    format_timer_german,
     is_item_low,
     load_aisle_conf,
     load_menu,
@@ -81,6 +83,23 @@ def resolve_templates_dir() -> Path:
 # ----------------------------------------------------------------------
 # Datengetriebene Payload-Builder für die 4 Typst-Vorlagen (Leitplanke 3)
 # ----------------------------------------------------------------------
+def _format_step_text_german(step) -> str:
+    """Rendert einen Schritt für den Druck mit deutscher Timer-Darstellung."""
+    parts: list[str] = []
+    for tok in step.tokens:
+        if tok.type in ("text", "note"):
+            parts.append(tok.value)
+        elif tok.type == "ingredient":
+            qty_unit = " ".join(p for p in (tok.quantity_text, tok.unit) if p).strip()
+            parts.append(f"{tok.name} ({qty_unit})" if qty_unit else tok.name)
+        elif tok.type == "cookware":
+            parts.append(tok.name)
+        elif tok.type == "timer":
+            dur = format_timer_german(tok.quantity, tok.unit, quantity_text=tok.quantity_text)
+            parts.append(f"{tok.name} ({dur})" if (tok.name and dur) else (dur or tok.name))
+    return "".join(parts).strip()
+
+
 def build_recipe_print_payload(recipe: Recipe, *, cover_image_name: str = "") -> dict[str, Any]:
     """Serialisiert ein `Recipe` für `templates/rezept.typ`."""
     servings_disp = format_quantity(recipe.servings) if recipe.servings else ""
@@ -96,24 +115,26 @@ def build_recipe_print_payload(recipe: Recipe, *, cover_image_name: str = "") ->
     ]
     cookware = list(dict.fromkeys(c.name for c in recipe.cookware if c.name))
     timers = [
-        f"{t.name + ': ' if t.name else ''}{t.quantity_text} {t.unit}".strip()
+        f"{t.name + ': ' if t.name else ''}{format_timer_german(t.quantity, t.unit, quantity_text=t.quantity_text)}".strip()
         for t in recipe.timers
     ]
     sections = [
         {
             "name": sec.name,
-            "steps": [{"is_note": st.is_note, "text": st.plain_text()} for st in sec.steps],
+            "steps": [{"is_note": st.is_note, "text": _format_step_text_german(st)} for st in sec.steps],
         }
         for sec in recipe.sections
     ]
     return {
         "title": recipe.title,
         "author": recipe.author,
+        "source": recipe.source,
         "course": recipe.course,
         "servings_display": servings_disp,
         "yield_text": recipe.yield_text,
         "prep_time": recipe.prep_time,
         "cook_time": recipe.cook_time,
+        "rest_time": recipe.rest_time,
         "tags": list(recipe.tags),
         "nutrition": recipe.nutrition.to_dict(),
         "cover_image": cover_image_name,
@@ -201,12 +222,14 @@ def labels_from_pantry(
         botanical = ""
         family = ""
         subtitle = ""
+        image_path = ""
         if warenkunde_service is not None and hasattr(warenkunde_service, "lookup"):
             try:
                 wk = warenkunde_service.lookup(item.name) or {}
                 botanical = str(wk.get("botanical", "")).strip()
                 family = str(wk.get("family", "")).strip()
                 subtitle = str(wk.get("part", "")).strip()
+                image_path = str(wk.get("image_path", "")).strip()
             except (RuntimeError, TypeError, ValueError, KeyError, AttributeError):
                 pass
         meta_parts: list[str] = []
@@ -223,6 +246,7 @@ def labels_from_pantry(
                 "family": family,
                 "subtitle": subtitle or location_display_name(item.location),
                 "meta": " · ".join(meta_parts),
+                "image_path": image_path,
             }
         )
     out.sort(key=lambda d: d["title"].lower())
@@ -244,6 +268,23 @@ def labels_from_recipe(
         "family": "",
         "subtitle": sub,
         "meta": f"Abgefüllt: {d}",
+    }
+    return [dict(entry) for _ in range(max(1, int(count)))]
+
+
+def labels_from_batch(batch: Batch, *, count: int = 1) -> list[dict[str, str]]:
+    """Erzeugt Gläser-Etiketten für einen Langzeit-Ansatz (*„Angesetzt am … · Fertig ab …“*)."""
+    meta_parts: list[str] = []
+    if batch.started is not None:
+        meta_parts.append(f"Angesetzt am {batch.started.strftime('%d.%m.%Y')}")
+    if batch.target_date is not None:
+        meta_parts.append(f"Fertig ab {batch.target_date.strftime('%d.%m.%Y')}")
+    entry = {
+        "title": batch.title,
+        "botanical": "",
+        "family": "",
+        "subtitle": batch.notes or "Hausgemachter Ansatz",
+        "meta": " · ".join(meta_parts),
     }
     return [dict(entry) for _ in range(max(1, int(count)))]
 
@@ -298,6 +339,7 @@ class PrintDialog(QDialog):
         settings: AppSettings | None = None,
         warenkunde_service: Any = None,
         initial_mode: str = "rezept",
+        initial_labels: list[dict[str, str]] | None = None,
         theme: Theme | None = None,
         parent=None,
     ) -> None:
@@ -309,12 +351,17 @@ class PrintDialog(QDialog):
         self._current_menu_path = current_menu_path.resolve() if current_menu_path else None
         self._settings = settings
         self._warenkunde_service = warenkunde_service
+        self._initial_labels = list(initial_labels) if initial_labels else None
         self._templates_dir = resolve_templates_dir()
         self._theme = theme or BUILTIN_THEMES["papier"]
 
         self._build_ui()
         self._apply_theme(self._theme)
         self._populate_sources()
+        if self._initial_labels:
+            self.labels_table.setRowCount(0)
+            for row in self._initial_labels:
+                self.add_label_row(row)
 
         idx = self.mode_combo.findData(initial_mode)
         self.mode_combo.setCurrentIndex(max(idx, 0))
@@ -533,7 +580,10 @@ class PrintDialog(QDialog):
         r = self.labels_table.rowCount()
         self.labels_table.insertRow(r)
         for col, key in enumerate(("title", "botanical", "family", "subtitle", "meta")):
-            self.labels_table.setItem(r, col, QTableWidgetItem(str(entry.get(key, ""))))
+            item = QTableWidgetItem(str(entry.get(key, "")))
+            if col == 0 and entry.get("image_path"):
+                item.setData(Qt.ItemDataRole.UserRole, str(entry.get("image_path", "")))
+            self.labels_table.setItem(r, col, item)
 
     def load_labels_from_pantry(self, location_filter: str = "") -> None:
         if self._recipes_dir is None:
@@ -561,10 +611,15 @@ class PrintDialog(QDialog):
         rows: list[dict[str, str]] = []
         for r in range(self.labels_table.rowCount()):
             entry: dict[str, str] = {}
+            img_path = ""
             for c, key in enumerate(keys):
                 it = self.labels_table.item(r, c)
                 entry[key] = it.text().strip() if it is not None else ""
+                if c == 0 and it is not None:
+                    img_path = str(it.data(Qt.ItemDataRole.UserRole) or "").strip()
             if any(entry.values()):
+                if img_path:
+                    entry["image_path"] = img_path
                 rows.append(entry)
         return rows
 
@@ -647,7 +702,17 @@ class PrintDialog(QDialog):
         labels = self.collect_label_rows()
         if not labels:
             raise ValueError("Keine Etiketten in der Liste vorhanden.")
-        payload = build_labels_print_payload(labels)
+        prepared_labels: list[dict[str, str]] = []
+        for row in labels:
+            item_dict = {k: v for k, v in row.items() if k != "image_path"}
+            raw_img = row.get("image_path", "").strip()
+            if raw_img:
+                img_p = Path(raw_img)
+                if img_p.is_file():
+                    extra_assets.append(img_p)
+                    item_dict["image"] = img_p.name
+            prepared_labels.append(item_dict)
+        payload = build_labels_print_payload(prepared_labels)
         return tpl, payload, extra_assets, "Glaeser_Etiketten_A4.pdf"
 
     def export_pdf(self, output_pdf: Path) -> TypstResult:

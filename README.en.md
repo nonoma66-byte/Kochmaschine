@@ -1,6 +1,6 @@
 # Kochmaschine
 
-[![Version](https://img.shields.io/badge/Version-0.1.0.0-blue)](docs/RELEASE_NOTES_v0.1.0.0.md)
+[![Version](https://img.shields.io/badge/Version-0.2.0-blue)](docs/RELEASE_NOTES_v0.2.0.md)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-yellow)](pyproject.toml)
 
@@ -12,7 +12,13 @@
 
 ---
 
-## ✨ Highlights & Features (v0.1.0.0)
+## ✨ Highlights & Features (v0.2.0)
+
+### 🆕 New in v0.2.0
+* **Editor Comfort, Clear Diagnostics & Header Form (Spec 001):** Structured `cook2json` diagnostics with click-to-line jump (frontmatter-offset aware), in-memory timer normalization & one-click cleanup, `rest time` & `source` fields, visual `Form ↔ Raw YAML` header editor, German timer display (`2 Tage (48 h)`), and in-place sigil dialogs for `@ingredient`/sub-recipes, `#cookware`, and `~timer`.
+* **Long-Term Scheduler, `.ics` Export & Kitchen Calendar (Spec 002):** Forward/backward schedule planner (`scheduler.py`), dependency-free RFC-5545 `.ics` export (`ics_export.py`), active batches in `batches.toml` (kept separate from `pantry.toml`), and visual Kitchen Calendar (*"Küchen-Radar"*) with transfer-to-pantry support and batch labels.
+* **TaxoLang Knowledge Plugin (Spec 003):** Portable API v2.1 plugin (`plugins/taxolang_warenkunde/`) built on `taxolang_engine.py` (PyO3 → CLI → Pure-Python) & `TaxoCardEditor`: hover cards, `Ctrl+Click` on `@ingredient`, `&Konflikt` alerts, **3-mode `&Ersatz` substitution**, nutrition assistant, apothecary A4 labels (incl. `.spice.jpg`), and illustrated Djot glossary export.
+* **Web & Plain-Text Importer (Spec 004):** Qt-free converter (`importer.py`) for Schema.org JSON-LD (incl. `@graph` & `HowToSection`), Tandoor, Mealie, HTML fallback & plain text with **single-pass annotation**, async opt-in URL & cover image download, `#cookware`/`~timer` suggestion assistant, and optional shared **GLiNER** turbo (lazy loading + auto-unload, zero ML dependencies in the base build).
 
 ### 🍳 Kochmaschine Desktop (`desktop/` — PySide6 + `cooklang-rs`)
 * **Recipe Workshop:** Live folder tree for your `Rezepte/` directory with instant search (title, `@ingredient`, tag, course), course/tag filters, `+ Recipe`, `+ Folder`, rename, and **drag-and-drop moving** (automatically keeping sidecar photos `Recipe.jpg` & `Recipe.1.jpg` in sync).
@@ -23,14 +29,16 @@
 * **Everyday Printing & Jar Labels (Typst):** Four millimeter-accurate DIN A4 templates ([`templates/`](templates/)): single recipe sheet, aisle-grouped shopping list, pantry inventory, and **configurable A4 jar labels** with **start-position offset for partially used sticker sheets** and an optional **apothecary style**.
 * **Themes, Command Palette & Plugin API v2.1:** 8 built-in themes, `Ctrl+P` command palette, `Shift+F1` shortcut overlay, and the unchanged Plugin API v2.1 from SchreibmaschinePY.
 
-### 🔌 Bundled Plugins (`desktop/plugins/`)
+### 🔌 Bundled Plugins (`desktop/plugins/` & `plugins/`, API v2.1)
 <!-- AUTO:PLUGINS:START -->
   * **Optik & UI:** `shortcut_drawer.py` (v1.0) — Shortcut-Spickzettel (Overlay)
 <!-- AUTO:PLUGINS:END -->
+* **Tools (`plugins/`):** `taxolang_warenkunde` (v1.0.0) — Ingredient knowledge (`.taxo`), `&Ersatz` swap, `&Konflikt` alerts, nutrition assistant & apothecary labels
+* **Sources & Media (`plugins/`):** `web_importer` (v1.0.0) — Web URL (JSON-LD), Tandoor/Mealie JSON, HTML & plain text with optional shared GLiNER turbo
 
 ### 🗺️ Upcoming Ecosystem Components
 * **Android / Tablet App (`mobile/`):** Offline kitchen companion (Capacitor + `cooklang.wasm` + Android SAF) — *Phase 3*.
-* **SchreibmaschinePY & TaxoLang Plugins (`plugins/`):** Live `::: rezept` embedding for cookbook publishing plus botanical spice/ingredient tooltips & nutrition assistant — *Phase 4*.
+* **SchreibmaschinePY Cookbook Plugin (`plugins/schreibmaschine_cooklang/`):** Live `::: rezept` embedding for cookbook publishing and automated ingredient indexes — *Phase 4*.
 
 ---
 

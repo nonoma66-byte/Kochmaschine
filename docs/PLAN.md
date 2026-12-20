@@ -1,6 +1,12 @@
 # Technischer Architektur-Plan (PLAN) – Kochmaschine
 
-**Stand:** v0.2 | **Referenz:** `docs/SPEC.md` & `CONSTITUTION.md`
+**Stand:** v0.3 | **Referenz:** `docs/SPEC.md`, `CONSTITUTION.md` & `docs/specs/001..004`
+
+### Vertiefende Feature-Specs (`docs/specs/`)
+* [Spec 001](specs/001-editor-komfort-diagnosen/spec.md) – Editor-Komfort, Klartext-Diagnosen (`cook2json`), Timer-Normalisierung, `rest time`, Kopf-Formular & In-Place-Sigil-Dialoge
+* [Spec 002](specs/002-langzeit-planung-kalender/spec.md) – Vorwärts-/Rückwärts-Planer, RFC-5545-`.ics`-Export, `batches.toml` & Küchen-Kalender
+* [Spec 003](specs/003-taxolang-warenkunde-ersatz/spec.md) – TaxoLang-Warenkunde-Plugin (Übernahme aus SchreibmaschinePY v5.6.0.0), `&Ersatz`-Tausch, Nährwert-Assistent & Apotheker-Etiketten
+* [Spec 004](specs/004-web-freitext-importer/spec.md) – Web- & Freitext-Importer (JSON-LD + Zwischenablage + optionales geteiltes GLiNER)
 
 ---
 
@@ -14,7 +20,8 @@
              ▼                                     ▼
    PC: lokaler Ordner `Rezepte/`        Android: DriveSync `Rezepte/`
    ├── *.cook, *.jpg, *.menu            └── Zugriff über Android SAF
-   ├── pantry.toml, config/aisle.conf
+   ├── pantry.toml, batches.toml
+   ├── config/aisle.conf
    └── (optional) warenkunde.json
              │                                     │
    ┌─────────┴──────────┐                          ▼
@@ -38,16 +45,20 @@ Desktop (PySide6)   + Cooklang-Plugin     └── cooklang.wasm
 Ein schlankes, UI-unabhängiges Python-Paket (`import cooklang_core`), das von `desktop/` und `plugins/` kollisionsfrei neben `desktop/core/` bzw. `Schreibmaschine/core/` gemeinsam importiert wird.
 
 ### Parser-Entscheidung (`cooklang-rs` über `tools/cook2json`)
-Als gemeinsamer `cooklang-rs`-Kern kommt das schlanke, MIT-lizenzierte Rust-CLI `tools/cook2json` (Basis: `cooklang` Crate v0.23 + `serde_json`, identisch zum Ökosystem-Baukasten in SchreibmaschinePY) zum Einsatz – mit optionalem `cookcli`-Fallback. Vorteile: Null PyO3-ABI-Bindung an einzelne Python-Minor-Versionen (z. B. 3.11–3.14), einfache Nuitka-Bündelung über `assets/bin/cook2json.exe` und 100 % dieselbe Parser-Semantik (`fixed`-Mengen `=`, Sektionen, `>`-Hinweise, Timer, Utensilien).
+Als gemeinsamer `cooklang-rs`-Kern kommt das schlanke, MIT-lizenzierte Rust-CLI `tools/cook2json` (Basis: `cooklang` Crate v0.23 + `serde_json`, identisch zum Ökosystem-Baukasten in SchreibmaschinePY) zum Einsatz – mit optionalem `cookcli`-Fallback. Vorteile: Null PyO3-ABI-Bindung an einzelne Python-Minor-Versionen (z. B. 3.11–3.14), einfache Nuitka-Bündelung über `assets/bin/cook2json.exe` und 100 % dieselbe Parser-Semantik (`fixed`-Mengen `=`, Sektionen, `>`-Hinweise, Timer, Utensilien). Gemäß Spec 001 serialisiert `cook2json` zusätzlich alle `errors` und `warnings` aus dem `SourceReport` als strukturiertes `diagnostics`-Array (`severity`, `line`, `col`, `message`, `snippet`) – auch im Fehlerfall als valides JSON.
 
 ### Module
-* `core/cooklang_core/models.py` – Stabile Python-Dataclasses (`Recipe`, `Nutrition`, `Ingredient`, `Cookware`, `Timer`, `Section`, `Step`, `MenuPlan`, `ShoppingItem`, `Pantry`, `PantryItem`).
-* `core/cooklang_core/parser.py` – Wrapper um `cook2json` (`cooklang-rs`) + Portionsskalierung (respektiert `fixed`-Mengen `=`, Einheiten-Normalisierung).
-* `core/cooklang_core/frontmatter.py` – Strenger Reader/Writer für das verbindliche YAML-Format (flache Nährwerte, einzeilige Komma-`tags`, Syntax-Validator gegen `CONSTITUTION.md` §3).
+* `core/cooklang_core/models.py` – Stabile Python-Dataclasses (`Recipe`, `ParseDiagnostic`, `Nutrition`, `Ingredient`, `Cookware`, `Timer`, `Section`, `Step`, `MenuPlan`, `ShoppingItem`, `Pantry`, `PantryItem`, `Batch`, `Milestone`).
+* `core/cooklang_core/parser.py` – Wrapper um `cook2json` (`cooklang-rs`), In-Memory-Timer-Vorverarbeitung (`sek`/`Minuten`/`Std`/`d` → `s`/`min`/`h` inkl. 1-Klick-Bereinigung), `ParseDiagnostic`-Zusammenführung und Portionsskalierung (respektiert `fixed`-Mengen `=`, Einheiten-Normalisierung).
+* `core/cooklang_core/frontmatter.py` – Strenger Reader/Writer für das verbindliche YAML-Format (flache Nährwerte, `rest time`, `source`, einzeilige Komma-`tags`, Round-Trip-Erhalt unbekannter YAML-Schlüssel) & zeilengenauer Hausregel-Linter gemäß `CONSTITUTION.md` §3.
 * `core/cooklang_core/media.py` – Zuordnung, EXIF-korrigierte Skalierung (via `Pillow`, ohne Qt) und Umbenennung von `Rezeptname.jpg` und `Rezeptname.<n>.jpg`.
 * `core/cooklang_core/menu.py` – Lesen, Schreiben und Skalieren von `.menu`-Wochenplänen.
 * `core/cooklang_core/shopping.py` – Einkaufslisten-Aggregation (inkl. `g`/`kg`- & `ml`/`l`-Umrechnung), Parsing von `config/aisle.conf`, `.shopping-list` und `.shopping-checked`.
 * `core/cooklang_core/pantry.py` – Lesen/Schreiben von `pantry.toml` (via `tomllib` / `tomli-w`), Ablaufdatum-Prüfung, Mindestbestand-Warnung (`low`) und Rezept-Abgleich.
+* `core/cooklang_core/scheduler.py` *(Spec 002)* – Vorwärts-/Rückwärts-Terminrechner für Kurz- und Langzeit-Projekte (aus `prep time`/`cook time`/`rest time`, Timern und erkannten Langzeit-Etappen inkl. Einkaufs-Vorlaufzeit & Vergangenheits-Warnung).
+* `core/cooklang_core/ics_export.py` *(Spec 002)* – Abhängigkeitsfreier RFC-5545-iCalendar-Generator (`VEVENT` + `VALARM`, Ganztages- vs. Uhrzeit-Events, 75-Oktett-Folding).
+* `core/cooklang_core/batches.py` *(Spec 002)* – Lesen/Schreiben aktiver Ansätze in `batches.toml` (strikt getrennt von `pantry.toml` für 100 % CookCLI-Kompatibilität) + Übergabe fertiger Ansätze in `pantry.toml`.
+* `core/cooklang_core/importer.py` *(Spec 004)* – Regelbasierter JSON-LD-/JSON-/Freitext-Konverter nach Cooklang (inkl. `@graph`, `HowToSection`, deutschem Mengen-/Bruch-Normalisierer und Einmal-Annotation gegen doppelte Einkaufslisten-Mengen).
 
 ---
 
@@ -59,8 +70,8 @@ Statt bei Null anzufangen, wird das bewährte PySide6-Gerüst von **Schreibmasch
 
 | Bereich | Übernehmen (1:1 oder minimal angepasst) | Entfernen (Autoren-Ballast) | Neu entwickeln |
 | :--- | :--- | :--- | :--- |
-| **Kern** | `settings.py`, `themes.py`, `i18n.py`, `plugins.py` (**API v2.1**), Typst-Aufruf & Tool-Autodetect aus `exporter.py` | `djot_parser.py`, `pagination.py`, `spellchecker.py`, `completer.py`, `lexicon.py`, `timeline.py`, `sound.py`, `typography.py` | Anbindung an `core/` (`cooklang-core`) & universeller Typst-Runner |
-| **UI** | `main_window.py` (`QStackedWidget`), `command_palette.py`, `search_dialog.py`, `settings_dialog.py`, `splash.py`, `plugin_dialog.py` | Typenhebel-Overlay, Normseiten, Lektorats-Panel, BibTeX-Dialoge, Lexikon, Zeitschiene, Tabelleneditor | `recipe_tree.py` (Ordner/Tags/+Ordner), `cook_editor.py` + `cook_highlighter.py`, `recipe_preview.py`, `menu_planner_view.py`, `shopping_view.py`, `pantry_view.py`, `print_dialog.py` |
+| **Kern** | `settings.py`, `themes.py`, `i18n.py`, `plugins.py` (**API v2.1**), Typst-Aufruf & Tool-Autodetect aus `exporter.py`, `taxolang_engine.py` *(aus SchreibmaschinePY v5.6.0.0, Spec 003)* | `djot_parser.py`, `pagination.py`, `spellchecker.py`, `completer.py`, `lexicon.py`, `timeline.py`, `sound.py`, `typography.py` | Anbindung an `core/cooklang_core/` & universeller Typst-Runner |
+| **UI** | `main_window.py` (`QStackedWidget`), `command_palette.py`, `search_dialog.py`, `settings_dialog.py`, `splash.py`, `plugin_dialog.py`, `taxo_card_editor.py` *(aus SchreibmaschinePY v5.6.0.0, Spec 003)* | Typenhebel-Overlay, Normseiten, Lektorats-Panel, BibTeX-Dialoge, Lexikon, Zeitschiene, Tabelleneditor | `recipe_tree.py`, `cook_editor.py` + `cook_highlighter.py`, `recipe_header_form.py` & `sigil_dialogs.py` *(Spec 001)*, `recipe_preview.py`, `menu_planner_view.py`, `shopping_view.py`, `pantry_view.py`, `kitchen_calendar_view.py` *(Spec 002)*, `print_dialog.py` |
 | **Build & Assets** | Themes, Icons, `i18n/`, `build.ps1`, `installer.iss`, `portable.flag` | Buch-/Brief-Vorlagen, CSL-Stile, Hunspell-Wörterbücher, Tipp-Sounds | 4 Typst-Vorlagen unter `templates/` |
 
 ---
@@ -121,15 +132,22 @@ Nutzt ausschließlich vorhandene Hooks aus `AppContext` (keine Änderungen am Ke
 * `project().add_file(...)` – Erzeugt Rezept-Kapitel und automatische Zutatenregister als `.dj`-Dateien.
 * `add_command(...)` & `run_background(...)` – Befehle in `Strg+P` ohne UI-Blockade.
 
-### 5.2 TaxoLang-Warenkunde-Plugin (`plugins/taxolang_warenkunde/`)
-Läuft unverändert in **Kochmaschine Desktop** und **SchreibmaschinePY**:
+### 5.2 TaxoLang-Warenkunde-Plugin (`plugins/taxolang_warenkunde/` – Spec 003)
+Läuft unverändert in **Kochmaschine Desktop** und **SchreibmaschinePY** auf Basis der gemeinsamen Bausteine `taxolang_engine.py` (3-Stufen-Fallback: PyO3 `taxolang 0.2.0` → `taxo`/`taxolang` CLI → Pure-Python) und `taxo_card_editor.py` (`TaxoCardEditor`, `TaxoProfileSchema`) aus SchreibmaschinePY v5.6.0.0:
 
-* **Anbindung:** Ruft `taxo parse <warenkunde_dir>` im Hintergrund (`run_background`) auf und cached den JSON-Index lokal (später optional direkter PyO3-Import).
-* **Matching-Index:** Mappt alle `~Name{...}`-Einträge (case-insensitiv, normalisiert) auf den zugehörigen `.taxo`-Datensatz.
-* **Hooks:**
-  * `register_hover_provider(...)` – Zeigt Charakter, Rauchpunkt, `&Harmoniert`, `&Ersatz` und `&Bestandteil` direkt im Editor.
-  * `add_completer_words(...)` – Speist Gewürz- und Kräuternamen in die Autovervollständigung ein.
-  * `add_panel_tab(...)` / `add_command(...)` – Seitenpanel für `&Konflikt`-Hinweise, `> Rezepthinweis:`-Übernahme, Nährwert-Berechnung und Kochbuch-Glossar-Export.
+* **Matching-Index:** Indiziert lokale `.taxo`-Dateien (`warenkunde.profile.toml`) asynchron über `ctx.run_background` und mappt alle `~Name{de}`/`~Synonym{syn}`-Einträge (case-insensitiv, normalisiert) auf `@Zutaten`.
+* **Kollisionsfreie Interaktion:**
+  * `register_hover_provider(...)` – Zeigt Kurzprofil (botanischer Name, `#Aroma`, `#Rauchpunkt`, `&Harmoniert`, `&Ersatz`, `&Konflikt`, `&Bestandteil`) im Editor.
+  * `Strg+Klick` auf `@Zutat` (und Einfachklick in der Live-Vorschau) – Öffnet den `.taxo`-Zettel im `TaxoCardEditor` oder bietet vorbefüllte Neuanlage an (kollisionsfrei zum Doppelklick für den Syntax-Dialog aus Spec 001).
+  * Erweiterungs-Slot im `@Zutat`-Dialog – Buttons für Warenkunde öffnen/anlegen, `> Rezepthinweis:` übernehmen und **Ein-Klick-`&Ersatz`-Tausch** (3 Modi: im Rezept ersetzen, als Variante speichern, sitzungsbasiert für Vorschau/Einkaufsliste).
+* **Weitere Hooks:** Seitenpanel für `&Konflikt`-Hinweise, Nährwert-Assistent im Rezept-Kopf-Formular (mit transparenter Ausweisung nicht umrechenbarer Einheiten), Datenbrücke zu `templates/etiketten_a4.typ` (inkl. optional `.spice.jpg`) sowie Kochbuch-Glossar-Export für SchreibmaschinePY.
+
+### 5.3 Web- & Freitext-Importer (`plugins/web_importer/` – Spec 004)
+Baut auf `core/cooklang_core/importer.py` und dem Diagnose-Check aus Spec 001 auf (API v2.1):
+
+* **Eingabequellen:** Asynchroner URL-Abruf (`ctx.run_background`, opt-in), lokaler Datei-Import (`.json`/`.html`/`.txt`) sowie Zwischenablage-/HTML-/Freitext-Einfügen als Offline- und Bot-Schutz-Fallback.
+* **Vorschau & Medien:** Interaktiver Vorschau-Dialog mit Live-Diagnose vor dem Speichern; optionaler Titelbild-Download über `core/cooklang_core/media.py`.
+* **Optionaler GLiNER-Turbo:** Gemeinsame Modell-Suchkette (`%LOCALAPPDATA%\Maschine\models\gliner\` / `~/.local/share/maschine/models/gliner/` → lesender Fallback auf SchreibmaschinePY/HuggingFace-Cache) mit striktem Lazy Loading und automatischem Entladen. Das Nuitka-Basis-Setup bleibt frei von schweren ML-Runtimes; ohne GLiNER arbeitet das Plugin nahtlos im Regel-Modus.
 
 ---
 
@@ -137,10 +155,10 @@ Läuft unverändert in **Kochmaschine Desktop** und **SchreibmaschinePY**:
 
 Statt separater Python-Exportklassen pro Druckformat gibt es in `desktop/` genau **einen datengetriebenen Typst-Runner**: Python serialisiert die jeweiligen Daten als JSON (über `--input` oder temporäre JSON-Datei) und übergibt sie an eine beliebige `.typ`-Vorlage. Auch Plugins können eigene `.typ`-Vorlagen registrieren.
 
-* `templates/rezept.typ` – Schlichtes, zweispaltiges Druckblatt für Einzelrezepte (inkl. Nährwert-Leiste & Foto).
+* `templates/rezept.typ` – Schlichtes, zweispaltiges Druckblatt für Einzelrezepte (inkl. Nährwert-Leiste, `rest time`, deutscher Timer-Anzeige & Foto).
 * `templates/wagenkunde.typ` – Einkaufsliste mit Checkboxen, sortiert nach `aisle.conf`.
 * `templates/pantry_inventur.typ` – Bestandsliste nach Lagerort mit Ablaufdaten-Markierung.
-* `templates/etiketten_a4.typ` – Parametrisierbares DIN-A4-Etikettenraster (Spalten, Zeilen, Ränder, Abstand, `start_index` für angebrochene Bögen, optionales Apotheker-Layout mit botanischem Namen & Familie aus TaxoLang).
+* `templates/etiketten_a4.typ` – Parametrisierbares DIN-A4-Etikettenraster (Spalten, Zeilen, Ränder, Abstand, `start_index` für angebrochene Bögen, Ansatz-Daten *„Angesetzt am / Fertig ab“* aus Spec 002 sowie optionales Apotheker-Layout mit botanischem Namen, Familie & `.spice.jpg` aus TaxoLang).
 
 ---
 

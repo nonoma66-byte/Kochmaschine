@@ -117,13 +117,36 @@ if (-not $SkipNuitka) {
 
     # Plugins sauber in den dist-Ordner kopieren (ohne __pycache__)
     $DistPlugins = Join-Path $ProjectRoot "build_nuitka\main.dist\plugins"
+    New-Item -ItemType Directory -Force -Path $DistPlugins | Out-Null
     if (Test-Path "plugins") {
-        Write-Host "Kopiere Plugins nach $DistPlugins..." -ForegroundColor Cyan
-        New-Item -ItemType Directory -Force -Path $DistPlugins | Out-Null
+        Write-Host "Kopiere Desktop-Plugins nach $DistPlugins..." -ForegroundColor Cyan
         Get-ChildItem -Path "plugins" -File | Where-Object {
             $_.Extension -in @(".py", ".pyc") -and (-not $_.Name.StartsWith("_"))
         } | ForEach-Object {
             Copy-Item -Path $_.FullName -Destination $DistPlugins -Force
+        }
+    }
+
+    # Monorepo-Plugin-Pakete (z. B. taxolang_warenkunde, web_importer) mitliefern
+    $RepoPlugins = Join-Path $RepoRoot "plugins"
+    if (Test-Path $RepoPlugins) {
+        Write-Host "Kopiere Monorepo-Plugins nach $DistPlugins..." -ForegroundColor Cyan
+        Get-ChildItem -Path $RepoPlugins -Directory | Where-Object {
+            (-not $_.Name.StartsWith("_")) -and (-not $_.Name.StartsWith(".")) -and (Test-Path (Join-Path $_.FullName "__init__.py"))
+        } | ForEach-Object {
+            $PluginSrc = $_.FullName
+            $PluginDst = Join-Path $DistPlugins $_.Name
+            New-Item -ItemType Directory -Force -Path $PluginDst | Out-Null
+            Get-ChildItem -Path $PluginSrc -Recurse -File | Where-Object {
+                ($_.FullName -notmatch '\\__pycache__\\') -and ($_.Extension -notin @(".pyc", ".pyo"))
+            } | ForEach-Object {
+                $RelPath = $_.FullName.Substring($PluginSrc.Length).TrimStart('\', '/')
+                $DestFile = Join-Path $PluginDst $RelPath
+                $DestDir = Split-Path $DestFile -Parent
+                New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+                Copy-Item -Path $_.FullName -Destination $DestFile -Force
+            }
+            Write-Host "Plugin-Paket übernommen: plugins\$($_.Name)" -ForegroundColor Green
         }
     }
 

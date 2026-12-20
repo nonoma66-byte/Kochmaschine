@@ -46,17 +46,24 @@ _DEFAULT_CATEGORIES: dict[str, str] = {
 
 
 def get_plugin_dirs() -> list[Path]:
-    """Liefert alle Plugin-Suchordner (Programmordner + Benutzerordner inkl. Portable-Modus)."""
+    """Liefert alle Plugin-Suchordner (Monorepo-`plugins/`, App-`plugins/` & Benutzerordner)."""
     dirs: list[Path] = []
-    app_plugins = get_app_base_dir() / "plugins"
+    seen: set[Path] = set()
+
+    base = get_app_base_dir()
+    monorepo_plugins = base.parent / "plugins"
+    app_plugins = base / "plugins"
     user_plugins = get_user_data_dir() / "plugins"
 
     app_plugins.mkdir(parents=True, exist_ok=True)
     user_plugins.mkdir(parents=True, exist_ok=True)
 
-    dirs.append(app_plugins)
-    if user_plugins.resolve() != app_plugins.resolve():
-        dirs.append(user_plugins)
+    for cand in (monorepo_plugins, app_plugins, user_plugins):
+        if cand.is_dir():
+            resolved = cand.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                dirs.append(cand)
     return dirs
 
 
@@ -889,6 +896,12 @@ class PluginManager:
                 if pyc_file.name.startswith("_"):
                     continue
                 candidates.setdefault(pyc_file.stem, pyc_file)
+            for subdir in sorted(folder.iterdir()):
+                if not subdir.is_dir() or subdir.name.startswith(("_", ".")):
+                    continue
+                init_py = subdir / "__init__.py"
+                if init_py.is_file():
+                    candidates.setdefault(subdir.name, init_py)
 
         for plugin_id, path in sorted(candidates.items()):
             default_cat = _DEFAULT_CATEGORIES.get(plugin_id, "Sonstiges")
@@ -909,7 +922,12 @@ class PluginManager:
     def _load_single_plugin(self, plugin_id: str, path: Path, default_cat: str) -> None:
         module_name = f"schreibmaschine_plugin_{plugin_id}"
         try:
-            spec = importlib.util.spec_from_file_location(module_name, str(path))
+            search_locs = [str(path.parent)] if path.name == "__init__.py" else None
+            spec = importlib.util.spec_from_file_location(
+                module_name,
+                str(path),
+                submodule_search_locations=search_locs,
+            )
             if spec is None or spec.loader is None:
                 raise ImportError(f"Konnte Modul-Spec für {path.name} nicht erstellen.")
             module = importlib.util.module_from_spec(spec)

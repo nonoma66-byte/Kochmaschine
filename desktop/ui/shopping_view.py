@@ -7,6 +7,7 @@ Abhak-Status in `.shopping-checked` sowie Klartext-Export in `.shopping-list`.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -126,6 +127,7 @@ class ShoppingView(QWidget):
         self._recipes_dir: Path | None = None
         self._items: list[ShoppingItem] = []
         self._checked_names: set[str] = set()
+        self._session_substitutions: dict[str, str] = {}
         self._updating_ui: bool = False
 
         self._build_ui()
@@ -369,13 +371,35 @@ class ShoppingView(QWidget):
                     recipes.append(parse_recipe_file(p))
         return recipes
 
+    def set_session_substitutions(self, substitutions: dict[str, str]) -> None:
+        """Aktiviert sitzungsbasierte `&Ersatz`-Tausche in-memory für die Einkaufsliste (Spec 003 Modus 3)."""
+        self._session_substitutions = {
+            " ".join(str(k).strip().lower().split()): str(v).strip()
+            for k, v in (substitutions or {}).items()
+            if str(k).strip() and str(v).strip()
+        }
+        self.rebuild_shopping_list()
+
+    def _apply_session_substitutions(self, recipes: list[Recipe]) -> list[Recipe]:
+        if not self._session_substitutions:
+            return recipes
+        out: list[Recipe] = []
+        for rec in recipes:
+            cloned = copy.deepcopy(rec)
+            for ing in cloned.ingredients:
+                key = " ".join(ing.name.strip().lower().split())
+                if key in self._session_substitutions:
+                    ing.name = self._session_substitutions[key]
+            out.append(cloned)
+        return out
+
     def rebuild_shopping_list(self) -> None:
         """Berechnet die aggregierte Einkaufsliste neu und aktualisiert den Gang-Baum."""
         if self._recipes_dir is None or not self._recipes_dir.is_dir():
             return
 
         try:
-            recipes = self._collect_source_recipes()
+            recipes = self._apply_session_substitutions(self._collect_source_recipes())
         except CooklangParseError as exc:
             self.status_lbl.setText(f"Parser-Fehler: {exc}")
             return

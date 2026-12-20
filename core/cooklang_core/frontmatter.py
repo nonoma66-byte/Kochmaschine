@@ -17,15 +17,17 @@ from typing import Any
 
 import yaml
 
-from cooklang_core.models import Nutrition
+from cooklang_core.models import Nutrition, ParseDiagnostic
 
 STANDARD_KEY_ORDER: tuple[str, ...] = (
     "title",
     "author",
+    "source",
     "servings",
     "yield",
     "prep time",
     "cook time",
+    "rest time",
     "course",
     "calories",
     "protein",
@@ -40,29 +42,67 @@ _RE_MD_BOLD_ITALIC = re.compile(r"(\*\*[^*\n]+\*\*|(?<!\*)\*[^*\n]+\*(?!\*))")
 _RE_DECIMAL_COMMA_QTY = re.compile(r"\{[^{}\n]*\d,\d[^{}\n]*\}")
 _RE_TIMER_UNIT = re.compile(r"~[^{}\n]*\{[^{}\n]*%([^}%\n]+)\}")
 _RE_FORBIDDEN_COOKLANG_EXT = re.compile(r"(?:@[-+&]|\{[^{}\n]*\|[^{}\n]*\})")
+_RE_ISOLATED_TILDE = re.compile(r"(?<!\w)~(?!\s*[^{}\n]*\{)")
 _RE_MULTILINE_TAGS = re.compile(r"^tags\s*:\s*$", re.MULTILINE | re.IGNORECASE)
+_RE_BLOCK_COMMENT = re.compile(r"\[-[\s\S]*?-\]")
+_RE_LINE_COMMENT = re.compile(r"--[^\n]*")
 _VALID_TIMER_UNITS = frozenset({"s", "min", "h"})
 
 
-def split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    """Trennt optionales YAML-Frontmatter sauber vom Cooklang-Body."""
+def _mask_comments(text: str) -> str:
+    """Ersetzt Cooklang-Kommentare zeilen- und spaltentreu durch Leerzeichen."""
+
+    def _keep_newlines(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))
+
+    masked = _RE_BLOCK_COMMENT.sub(_keep_newlines, text)
+    return _RE_LINE_COMMENT.sub(_keep_newlines, masked)
+
+
+def _offset_to_line_col(text: str, offset: int) -> tuple[int, int]:
+    """Berechnet 1-basierte Zeile und Spalte für einen Zeichen-Offset."""
+    clamped = max(0, min(offset, len(text)))
+    line = text.count("\n", 0, clamped) + 1
+    line_start = text.rfind("\n", 0, clamped)
+    col = clamped - line_start if line_start >= 0 else clamped + 1
+    return line, col
+
+
+def split_frontmatter_detailed(text: str) -> tuple[dict[str, Any], str, int]:
+    """Trennt YAML-Frontmatter vom Body und liefert zusätzlich den Zeilen-Offset des Bodys."""
     normalized = (text or "").lstrip("\ufeff")
     match = _FRONTMATTER_RE.match(normalized)
     if not match:
-        return {}, normalized
+        return {}, normalized, 0
 
     raw_yaml = match.group(1)
     body = normalized[match.end() :]
+    body_line_offset = normalized[: match.end()].count("\n")
     try:
         loaded = yaml.safe_load(raw_yaml)
     except yaml.YAMLError as exc:
         raise ValueError(f"Ungültiges YAML-Frontmatter: {exc}") from exc
 
     if loaded is None:
-        return {}, body
+        return {}, body, body_line_offset
     if not isinstance(loaded, dict):
         raise TypeError("YAML-Frontmatter muss ein Schlüssel-Wert-Objekt sein.")
-    return {str(k).strip(): v for k, v in loaded.items()}, body
+    return {str(k).strip(): v for k, v in loaded.items()}, body, body_line_offset
+
+
+def frontmatter_line_offset(text: str) -> int:
+    """Liefert die Anzahl der Zeilen, die das YAML-Frontmatter vor dem Body einnimmt."""
+    normalized = (text or "").lstrip("\ufeff")
+    match = _FRONTMATTER_RE.match(normalized)
+    if not match:
+        return 0
+    return normalized[: match.end()].count("\n")
+
+
+def split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
+    """Trennt optionales YAML-Frontmatter sauber vom Cooklang-Body."""
+    meta, body, _offset = split_frontmatter_detailed(text)
+    return meta, body
 
 
 def parse_tags(raw: Any) -> list[str]:
@@ -111,7 +151,7 @@ def extract_nutrition(metadata: Mapping[str, Any]) -> Nutrition:
 
 
 def _format_scalar(value: Any) -> str:
-    """Formatiert einen skalaren YAML-Wert einzeilig und sicher für Obsidian/CookCLI."""
+    """Formatiert einen skalaren oder komplexen YAML-Wert sicher und verlustfrei."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -120,6 +160,15 @@ def _format_scalar(value: Any) -> str:
         if abs(value - round(value)) < 1e-9:
             return str(round(value))
         return f"{value:g}"
+    if isinstance(value, (list, dict)):
+        dumped = yaml.safe_dump(
+            value,
+            allow_unicode=True,
+            default_flow_style=True,
+            sort_keys=False,
+            width=10_000,
+        ).strip()
+        return dumped
 
     text = " ".join(str(value).splitlines()).strip()
     if not text:
@@ -170,6 +219,9 @@ def dump_frontmatter(metadata: Mapping[str, Any]) -> str:
             serv = _normalize_servings(raw_v)
             if serv is not None:
                 cleaned["servings"] = serv
+        elif isinstance(raw_v, (list, dict)):
+            if raw_v:
+                cleaned[k] = raw_v
         else:
             val_str = str(raw_v).strip() if not isinstance(raw_v, (int, float, bool)) else raw_v
             if val_str != "":
@@ -196,40 +248,169 @@ def render_cook_document(metadata: Mapping[str, Any], body: str) -> str:
     return clean_body
 
 
+def lint_cook_syntax(text: str) -> list[ParseDiagnostic]:
+    """Prüft einen `.cook`-Quelltext zeilengenau auf Verstöße gegen CONSTITUTION.md §3.
+
+    Liefert strukturierte `ParseDiagnostic`-Objekte (leer = vollständig konform).
+    """
+    diags: list[ParseDiagnostic] = []
+    normalized = (text or "").lstrip("\ufeff")
+
+    fm_match = _FRONTMATTER_RE.match(normalized)
+    body_offset = 0
+    if fm_match:
+        raw_yaml = fm_match.group(1)
+        yaml_start_line = 2  # Zeile 1 ist `---`
+        m_tags = _RE_MULTILINE_TAGS.search(raw_yaml)
+        if m_tags:
+            rel_line, col = _offset_to_line_col(raw_yaml, m_tags.start())
+            diags.append(
+                ParseDiagnostic(
+                    severity="warning",
+                    line=yaml_start_line + rel_line - 1,
+                    col=col,
+                    message="YAML-Frontmatter: `tags` muss einzeilig kommasepariert sein (keine YAML-Liste).",
+                    snippet=m_tags.group(0).strip(),
+                    source="linter",
+                    section="header",
+                    field_name="tags",
+                    fixable=True,
+                )
+            )
+        try:
+            meta, body, body_offset = split_frontmatter_detailed(normalized)
+        except ValueError as exc:
+            diags.append(
+                ParseDiagnostic(
+                    severity="error",
+                    line=1,
+                    col=1,
+                    message=str(exc),
+                    snippet="---",
+                    source="linter",
+                    section="header",
+                )
+            )
+            return diags
+        if "servings" in meta and _normalize_servings(meta["servings"]) is None:
+            m_serv = re.search(r"^servings\s*:.*$", raw_yaml, re.MULTILINE | re.IGNORECASE)
+            rel_line = _offset_to_line_col(raw_yaml, m_serv.start())[0] if m_serv else 1
+            diags.append(
+                ParseDiagnostic(
+                    severity="warning",
+                    line=yaml_start_line + rel_line - 1,
+                    col=1,
+                    message="YAML-Frontmatter: `servings` muss eine reine positive Zahl sein.",
+                    snippet=m_serv.group(0).strip() if m_serv else "servings",
+                    source="linter",
+                    section="header",
+                    field_name="servings",
+                )
+            )
+    else:
+        body = normalized
+
+    masked_body = _mask_comments(body)
+
+    for m in _RE_MD_HEADING.finditer(masked_body):
+        rel_line, col = _offset_to_line_col(masked_body, m.start())
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message="Markdown-Überschriften (`###`) entdeckt — bitte `== Abschnitt ==` verwenden.",
+                snippet=body[m.start() : m.end()].strip(),
+                source="linter",
+                section="body",
+            )
+        )
+
+    for m in _RE_MD_BOLD_ITALIC.finditer(masked_body):
+        rel_line, col = _offset_to_line_col(masked_body, m.start())
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message="Markdown-Fett/Kursiv (`**...**` / `*...*`) im Rezepttext nicht erlaubt.",
+                snippet=body[m.start() : m.end()].strip(),
+                source="linter",
+                section="body",
+            )
+        )
+
+    for m in _RE_DECIMAL_COMMA_QTY.finditer(masked_body):
+        rel_line, col = _offset_to_line_col(masked_body, m.start())
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message="Dezimalkomma in Mengenangabe `{...}` entdeckt — bitte Dezimalpunkt verwenden.",
+                snippet=body[m.start() : m.end()].strip(),
+                source="linter",
+                section="body",
+                fixable=True,
+            )
+        )
+
+    for m in _RE_TIMER_UNIT.finditer(masked_body):
+        unit = m.group(1).strip()
+        if unit not in _VALID_TIMER_UNITS:
+            rel_line, col = _offset_to_line_col(masked_body, m.start())
+            diags.append(
+                ParseDiagnostic(
+                    severity="warning",
+                    line=body_offset + rel_line,
+                    col=col,
+                    message=f"Ungültige Timer-Einheit `{unit}` (erlaubt sind nur `s`, `min`, `h`).",
+                    snippet=body[m.start() : m.end()].strip(),
+                    source="linter",
+                    section="body",
+                    fixable=True,
+                )
+            )
+
+    for m in _RE_FORBIDDEN_COOKLANG_EXT.finditer(masked_body):
+        rel_line, col = _offset_to_line_col(masked_body, m.start())
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message="Nicht-standardisierte cooklang-rs-Erweiterung (`@-`, `@+`, `@&` oder `|`) entdeckt.",
+                snippet=body[m.start() : m.end()].strip(),
+                source="linter",
+                section="body",
+            )
+        )
+
+    for m in _RE_ISOLATED_TILDE.finditer(masked_body):
+        rel_line, col = _offset_to_line_col(masked_body, m.start())
+        line_start = body.rfind("\n", 0, m.start()) + 1
+        line_end = body.find("\n", m.start())
+        if line_end < 0:
+            line_end = len(body)
+        diags.append(
+            ParseDiagnostic(
+                severity="warning",
+                line=body_offset + rel_line,
+                col=col,
+                message="Isoliertes `~` ohne `{Dauer%Einheit}` entdeckt — für Timer `~Name{15%min}` verwenden.",
+                snippet=body[line_start:line_end].strip()[:80],
+                source="linter",
+                section="body",
+            )
+        )
+
+    diags.sort(key=lambda d: (d.line, d.col))
+    return diags
+
+
 def validate_cook_syntax(text: str) -> list[str]:
     """Prüft einen `.cook`-Quelltext auf Verstöße gegen CONSTITUTION.md §3.
 
     Liefert eine Liste deutschsprachiger Warnungen (leer = vollständig konform).
     """
-    warnings: list[str] = []
-    normalized = (text or "").lstrip("\ufeff")
-
-    fm_match = _FRONTMATTER_RE.match(normalized)
-    if fm_match:
-        raw_yaml = fm_match.group(1)
-        if _RE_MULTILINE_TAGS.search(raw_yaml):
-            warnings.append("YAML-Frontmatter: `tags` muss einzeilig kommasepariert sein (keine YAML-Liste).")
-        try:
-            meta, body = split_frontmatter(normalized)
-        except ValueError as exc:
-            warnings.append(str(exc))
-            return warnings
-        if "servings" in meta and _normalize_servings(meta["servings"]) is None:
-            warnings.append("YAML-Frontmatter: `servings` muss eine reine positive Zahl sein.")
-    else:
-        body = normalized
-
-    if _RE_MD_HEADING.search(body):
-        warnings.append("Markdown-Überschriften (`###`) entdeckt — bitte `== Abschnitt ==` verwenden.")
-    if _RE_MD_BOLD_ITALIC.search(body):
-        warnings.append("Markdown-Fett/Kursiv (`**...**` / `*...*`) im Rezepttext nicht erlaubt.")
-    if _RE_DECIMAL_COMMA_QTY.search(body):
-        warnings.append("Dezimalkomma in Mengenangabe `{...}` entdeckt — bitte Dezimalpunkt verwenden.")
-    for m in _RE_TIMER_UNIT.finditer(body):
-        unit = m.group(1).strip()
-        if unit not in _VALID_TIMER_UNITS:
-            warnings.append(f"Ungültige Timer-Einheit `{unit}` (erlaubt sind nur `s`, `min`, `h`).")
-    if _RE_FORBIDDEN_COOKLANG_EXT.search(body):
-        warnings.append("Nicht-standardisierte cooklang-rs-Erweiterung (`@-`, `@+`, `@&` oder `|`) entdeckt.")
-
-    return warnings
+    return [d.message for d in lint_cook_syntax(text)]
